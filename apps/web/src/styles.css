@@ -2732,7 +2732,13 @@ html:has(.main-shell) {
   min-width: 0;
 }
 .task-editor-title .detail-task-check {
-  width: 44px;
-  height: 44px;
-  margin: 0;
+  position: relative;
+  width: 20px;
+  height: 20px;
+  margin: 7px 0 0;
+}
+.task-editor-title .detail-task-check::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
 }

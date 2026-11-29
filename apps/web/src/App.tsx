@@ -2181,7 +2181,7 @@ function TaskEditor({
                   disabled={busy || addingSubtask}
                   onClick={() => void toggleCompletion()}
                 >
-                  <Check size={19} aria-hidden="true" />
+                  <Check size={13} aria-hidden="true" />
                 </button>
               )}
               <textarea
