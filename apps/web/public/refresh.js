@@ -38,7 +38,11 @@ async function refresh() {
     let build;
     while (Date.now() < deadline) {
       registration.waiting?.postMessage({ type: "PULSO_ACTIVATE" });
-      if (registration.active?.state === "activated") {
+      if (
+        !registration.installing &&
+        !registration.waiting &&
+        registration.active?.state === "activated"
+      ) {
         try {
           build = await version(registration.active);
           break;

@@ -804,34 +804,44 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           <span className="breadcrumb">
             Mi espacio <span>/</span> <strong>{title}</strong>
           </span>
-          <button
-            className={`sync-pill ${sync.mode}`}
-            onClick={() => {
-              void synchronize();
-            }}
-            title={sync.message || "Comprobar sincronización"}
-          >
-            {sync.mode === "syncing" ? (
-              <RefreshCw className="spin" size={14} />
-            ) : sync.mode === "online" ? (
-              <CloudCheck size={16} />
-            ) : (
-              <CloudOff size={16} />
-            )}
-            <span>
-              {sync.mode === "syncing"
-                ? "Sincronizando"
-                : sync.mode === "online"
-                  ? pending.length
-                    ? `${pending.length} pendientes`
-                    : "Todo guardado"
-                  : sync.mode === "offline"
-                    ? "Sin conexión"
-                    : sync.mode === "expired"
-                      ? "Sesión expirada"
-                      : "Revisar conexión"}
-            </span>
-          </button>
+          <div className="topbar-actions">
+            <button
+              className={`sync-pill ${sync.mode}`}
+              onClick={() => {
+                void synchronize();
+              }}
+              title={sync.message || "Comprobar sincronización"}
+            >
+              {sync.mode === "syncing" ? (
+                <RefreshCw className="spin" size={14} />
+              ) : sync.mode === "online" ? (
+                <CloudCheck size={16} />
+              ) : (
+                <CloudOff size={16} />
+              )}
+              <span>
+                {sync.mode === "syncing"
+                  ? "Sincronizando"
+                  : sync.mode === "online"
+                    ? pending.length
+                      ? `${pending.length} pendientes`
+                      : "Todo guardado"
+                    : sync.mode === "offline"
+                      ? "Sin conexión"
+                      : sync.mode === "expired"
+                        ? "Sesión expirada"
+                        : "Revisar conexión"}
+              </span>
+            </button>
+            <a
+              className="icon-button hard-refresh"
+              href="/refresh"
+              aria-label="Forzar actualización de Pulso"
+              title="Forzar actualización de Pulso"
+            >
+              <RefreshCw size={18} aria-hidden="true" />
+            </a>
+          </div>
         </header>
         <main
           className="content"
