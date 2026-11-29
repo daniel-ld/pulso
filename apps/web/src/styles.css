@@ -2721,3 +2721,18 @@ html:has(.main-shell) {
     gap: 18px;
   }
 }
+
+.task-editor-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.task-editor-title .title-input {
+  min-width: 0;
+}
+.task-editor-title .detail-task-check {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+}

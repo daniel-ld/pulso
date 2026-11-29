@@ -795,7 +795,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       setNotice((e as Error).message);
     }
   }
-  async function complete(entity: TaskEntity) {
+  async function complete(entity: TaskEntity, onSuccess?: () => void) {
     await run(async () => {
       await mutate("task", entity.id, {}, "complete");
       setUndo({
@@ -806,6 +806,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             ? "Próxima repetición programada"
             : "Una cosa menos. Bien hecho.",
       });
+      onSuccess?.();
     });
   }
   function addTask(extra: Editor = {}) {
@@ -1582,6 +1583,12 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           labels={labels}
           tasks={tasks}
           onClose={() => setEditor(null)}
+          onComplete={(entity) =>
+            complete(
+              tasks.find((task) => task.id === entity.id) ?? entity,
+              () => setEditor(null),
+            )
+          }
           onAddSubtask={async (parent, title) => {
             const data = taskSchema.parse({
               title,
@@ -2002,6 +2009,7 @@ function TaskEditor({
   onClose,
   onSave,
   onAddSubtask,
+  onComplete,
 }: {
   editor: Editor;
   projects: Entity<Project>[];
@@ -2009,9 +2017,11 @@ function TaskEditor({
   labels: Entity<Label>[];
   tasks: TaskEntity[];
   onClose: () => void;
+  onComplete: (entity: TaskEntity) => Promise<void>;
   onAddSubtask: (parent: TaskEntity, title: string) => Promise<void>;
   onSave: (data: Task, id?: string) => Promise<void>;
 }) {
+  const confirmAction = useConfirmation();
   const [task, setTask] = useState<Task>(
     () =>
       editor.entity?.data ??
@@ -2046,6 +2056,31 @@ function TaskEditor({
     }
   }
   const patch = (p: Partial<Task>) => setTask((t) => ({ ...t, ...p }));
+  async function toggleCompletion() {
+    const entity = editor.entity;
+    if (!entity || busy || addingSubtask) return;
+    setBusy(true);
+    try {
+      const dirty =
+        title !== entity.data.title ||
+        JSON.stringify(task) !== JSON.stringify(entity.data);
+      if (
+        dirty &&
+        !(await confirmAction({
+          title: "¿Descartar los cambios sin guardar?",
+          description:
+            "Puedes cancelar y guardar tus cambios antes de cambiar el estado de la tarea.",
+          confirmLabel: entity.data.completedAt
+            ? "Descartar y reabrir"
+            : "Descartar y completar",
+        }))
+      )
+        return;
+      await onComplete(entity);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -2134,17 +2169,35 @@ function TaskEditor({
             className="task-editor-main"
             aria-label="Contenido de la tarea"
           >
-            <textarea
-              rows={editor.entity ? 2 : 1}
-              className="title-input"
-              aria-label="Título de la tarea"
-              autoFocus={!editor.entity}
-              required
-              maxLength={500}
-              placeholder="Algo que quieras hacer…"
-              value={title}
-              onChange={(e) => setTitle(e.target.value.replace(/\r?\n/g, " "))}
-            />
+            <div className="task-editor-title">
+              {editor.entity && (
+                <button
+                  type="button"
+                  className={`task-check detail-task-check p${task.priority}`}
+                  aria-label={
+                    task.completedAt ? "Reabrir tarea" : "Completar tarea"
+                  }
+                  title={task.completedAt ? "Reabrir tarea" : "Completar tarea"}
+                  disabled={busy || addingSubtask}
+                  onClick={() => void toggleCompletion()}
+                >
+                  <Check size={19} aria-hidden="true" />
+                </button>
+              )}
+              <textarea
+                rows={editor.entity ? 2 : 1}
+                className="title-input"
+                aria-label="Título de la tarea"
+                autoFocus={!editor.entity}
+                required
+                maxLength={500}
+                placeholder="Algo que quieras hacer…"
+                value={title}
+                onChange={(e) =>
+                  setTitle(e.target.value.replace(/\r?\n/g, " "))
+                }
+              />
+            </div>
             <textarea
               className="description-input"
               aria-label="Descripción"
