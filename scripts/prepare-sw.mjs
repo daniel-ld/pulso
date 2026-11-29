@@ -6,8 +6,11 @@ const assets = (await readdir(new URL("assets/", root))).map(
 );
 const path = new URL("sw.js", root);
 let script = await readFile(path, "utf8");
+const htmlPath = new URL("index.html", root);
+const html = await readFile(htmlPath, "utf8");
 const digest = createHash("sha256")
-  .update(assets.join(","))
+  .update(assets.sort().join(","))
+  .update(html)
   .update(script)
   .update(await readFile(new URL("theme-init.js", root)))
   .digest("hex")
@@ -19,6 +22,13 @@ script = script.replace(
   JSON.stringify(digest),
 );
 await writeFile(path, script);
+await writeFile(
+  htmlPath,
+  html.replace(
+    "</head>",
+    `<meta name="pulso-build" content="${digest}"></head>`,
+  ),
+);
 console.log(
   "Push-only service worker build " +
     digest +
