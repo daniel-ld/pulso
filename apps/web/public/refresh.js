@@ -30,27 +30,32 @@ async function refresh() {
       throw new Error(
         "Este navegador no permite actualizar la PWA. Abre Pulso en Safari o Chrome con HTTPS.",
       );
-    const registration = await navigator.serviceWorker.register("/sw.js", {
-      updateViaCache: "none",
-    });
-    await registration.update();
-    const deadline = Date.now() + 30000;
-    let build;
-    while (Date.now() < deadline) {
-      registration.waiting?.postMessage({ type: "PULSO_ACTIVATE" });
-      if (
-        !registration.installing &&
-        !registration.waiting &&
-        registration.active?.state === "activated"
-      ) {
-        try {
-          build = await version(registration.active);
-          break;
-        } catch {
-          /* Older worker: wait for replacement. */
+    // The push-only worker does not intercept navigation. Its update is
+    // independent of loading the current app document from the server.
+    const controller = navigator.serviceWorker.controller;
+    let build = controller ? await version(controller).catch(() => null) : null;
+    if (!build) {
+      const registration = await navigator.serviceWorker.register("/sw.js", {
+        updateViaCache: "none",
+      });
+      await registration.update();
+      const deadline = Date.now() + 30000;
+      while (Date.now() < deadline) {
+        registration.waiting?.postMessage({ type: "PULSO_ACTIVATE" });
+        if (
+          !registration.installing &&
+          !registration.waiting &&
+          registration.active?.state === "activated"
+        ) {
+          try {
+            build = await version(registration.active);
+            break;
+          } catch {
+            /* Older worker: wait for replacement. */
+          }
         }
+        await new Promise((resolve) => setTimeout(resolve, 250));
       }
-      await new Promise((resolve) => setTimeout(resolve, 250));
     }
     if (!build)
       throw new Error(
@@ -62,7 +67,10 @@ async function refresh() {
         .map((key) => caches.delete(key)),
     );
     status.textContent = "Pulso actualizado. Abriendo tu espacio…";
-    location.replace("/?__pulso_build=" + encodeURIComponent(build));
+    const destination = new URL("/", location.origin);
+    destination.searchParams.set("__pulso_build", build);
+    destination.searchParams.set("__pulso_refresh", String(Date.now()));
+    location.replace(destination.href);
   } catch (error) {
     status.textContent = error.message || "No se pudo actualizar Pulso.";
     retry.hidden = false;
