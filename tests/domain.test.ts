@@ -92,3 +92,31 @@ test("filtros combinan AND, OR y negación; un token desconocido no muestra todo
   assert.equal(matchesFilter(task, "!p1", "2026-11-26"), false);
   assert.equal(matchesFilter(task, "desconocido", "2026-11-26"), false);
 });
+
+test("la repetición laborable conserva el plazo y la anual conserva el día de referencia", () => {
+  const friday = taskSchema.parse({
+    projectId,
+    title: "Entrega semanal",
+    scheduledDate: "2026-11-27",
+    scheduledTime: "09:30",
+    deadline: "2026-11-28",
+    recurrence: { frequency: "weekday", interval: 1, anchor: "calendar" },
+  });
+  const monday = { ...friday, ...completionPatch(friday, "2026-11-27") };
+  assert.equal(monday.scheduledDate, "2026-11-30");
+  assert.equal(monday.deadline, "2026-12-01");
+  assert.equal(monday.scheduledTime, "09:30");
+  assert.equal(
+    nextOccurrence(
+      "2027-02-28",
+      {
+        frequency: "year",
+        interval: 1,
+        anchor: "calendar",
+        anchorDay: 29,
+      },
+      "2027-02-28",
+    ),
+    "2028-02-29",
+  );
+});

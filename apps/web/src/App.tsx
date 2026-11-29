@@ -81,6 +81,7 @@ import {
   subscribeTheme,
 } from "./theme";
 import { Avatar, PhotoSettings, Productivity } from "./AccountExtras";
+import { TaskPlanning } from "./TaskPlanning";
 import { ProfileSecurity } from "./ProfileSecurity";
 import { Integrations, McpConsent } from "./Integrations";
 import { useConfirmation } from "./Confirmation";
@@ -710,9 +711,6 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const projects = active.filter(
     (e) => e.type === "project",
   ) as Entity<Project>[];
-  const sections = active.filter(
-    (e) => e.type === "section",
-  ) as Entity<Section>[];
   const labels = active.filter((e) => e.type === "label") as Entity<Label>[];
   const filters = active.filter(
     (e) => e.type === "filter",
@@ -1302,12 +1300,6 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
                           Editar proyecto
                         </button>
                       )}
-                      <button
-                        className="text-button"
-                        onClick={() => setCreator("section")}
-                      >
-                        <Plus size={15} /> Añadir sección
-                      </button>
                       {currentProject && !currentProject.data.isInbox && (
                         <button
                           className="text-button"
@@ -1352,35 +1344,15 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
                       </TaskGroup>
                     </>
                   ) : view.kind === "project" ? (
-                    <>
-                      {[
-                        null,
-                        ...sections
-                          .filter((s) => s.data.projectId === view.id)
-                          .sort((a, b) => a.data.sortOrder - b.data.sortOrder),
-                      ].map((section) => {
-                        const items = visible.filter(
-                          (t) => t.data.sectionId === (section?.id ?? null),
-                        );
-                        return (
-                          <TaskGroup
-                            key={section?.id ?? "none"}
-                            label={section?.data.name ?? "Sin sección"}
-                            count={items.length}
-                          >
-                            {items.map(taskRow)}
-                            <button
-                              className="inline-add"
-                              onClick={() =>
-                                addTask({ sectionId: section?.id })
-                              }
-                            >
-                              <Plus size={16} /> Añadir tarea
-                            </button>
-                          </TaskGroup>
-                        );
-                      })}
-                    </>
+                    <TaskGroup
+                      label="Tareas del proyecto"
+                      count={visible.length}
+                    >
+                      {visible.map(taskRow)}
+                      <button className="inline-add" onClick={() => addTask()}>
+                        <Plus size={16} /> Añadir tarea
+                      </button>
+                    </TaskGroup>
                   ) : view.kind === "upcoming" && !query ? (
                     [...new Set(visible.map((t) => t.data.scheduledDate!))]
                       .sort()
@@ -1418,17 +1390,10 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
                   {(view.kind === "project"
                     ? [
                         {
-                          id: "",
-                          name: "Sin sección",
+                          id: view.id,
+                          name: currentProject?.data.name ?? "Proyecto",
                           color: currentProject?.data.color,
                         },
-                        ...sections
-                          .filter((s) => s.data.projectId === view.id)
-                          .map((s) => ({
-                            id: s.id,
-                            name: s.data.name,
-                            color: currentProject?.data.color,
-                          })),
                       ]
                     : projects
                         .filter((p) => !p.data.archived)
@@ -1438,10 +1403,8 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
                           color: p.data.color,
                         }))
                   ).map((column) => {
-                    const items = visible.filter((t) =>
-                      view.kind === "project"
-                        ? (t.data.sectionId ?? "") === column.id
-                        : t.data.projectId === column.id,
+                    const items = visible.filter(
+                      (t) => t.data.projectId === column.id,
                     );
                     return (
                       <section
@@ -1461,10 +1424,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
                                 "task",
                                 task.id,
                                 view.kind === "project"
-                                  ? {
-                                      sectionId: column.id || null,
-                                      sortOrder: Date.now(),
-                                    }
+                                  ? { sortOrder: Date.now() }
                                   : {
                                       projectId: column.id,
                                       sectionId: null,
@@ -1483,27 +1443,13 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
                         {items.map(taskRow)}
                         <button
                           className="inline-add"
-                          onClick={() =>
-                            addTask(
-                              view.kind === "project"
-                                ? { sectionId: column.id || undefined }
-                                : { projectId: column.id },
-                            )
-                          }
+                          onClick={() => addTask({ projectId: column.id })}
                         >
                           <Plus size={16} /> Añadir tarea
                         </button>
                       </section>
                     );
                   })}
-                  {view.kind === "project" && (
-                    <button
-                      className="text-button"
-                      onClick={() => setCreator("section")}
-                    >
-                      <Plus size={16} /> Nueva sección
-                    </button>
-                  )}
                 </div>
               )}
               {layout === "calendar" && (
@@ -1579,7 +1525,6 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         <TaskEditor
           editor={editor}
           projects={projects}
-          sections={sections}
           labels={labels}
           tasks={tasks}
           onClose={() => setEditor(null)}
@@ -1874,6 +1819,7 @@ function TaskRow({
             >
               <CalendarDays size={12} />
               {t.scheduledDate === today() ? "Hoy" : dateLabel(t.scheduledDate)}
+              {t.scheduledTime && ` · ${t.scheduledTime}`}
               {t.recurrence && <RefreshCw size={11} />}
             </span>
           )}
@@ -2003,7 +1949,6 @@ function Dialog({
 function TaskEditor({
   editor,
   projects,
-  sections,
   labels,
   tasks,
   onClose,
@@ -2013,7 +1958,6 @@ function TaskEditor({
 }: {
   editor: Editor;
   projects: Entity<Project>[];
-  sections: Entity<Section>[];
   labels: Entity<Label>[];
   tasks: TaskEntity[];
   onClose: () => void;
@@ -2085,6 +2029,16 @@ function TaskEditor({
     e.preventDefault();
     setBusy(true);
     try {
+      if (
+        task.scheduledDate &&
+        task.deadline &&
+        task.deadline < task.scheduledDate &&
+        (task.scheduledDate !== editor.entity?.data.scheduledDate ||
+          task.deadline !== editor.entity?.data.deadline)
+      )
+        throw new Error(
+          "La entrega debe ser el mismo día o después del inicio.",
+        );
       const parsed = taskSchema.parse({ ...task, title });
       await onSave(parsed, editor.entity?.id);
     } catch (e) {
@@ -2268,88 +2222,13 @@ function TaskEditor({
             aria-label="Propiedades de la tarea"
           >
             {editor.entity && <h3>Propiedades</h3>}
+            <TaskPlanning
+              task={task}
+              projects={projects}
+              patch={patch}
+              formatDate={dateLabel}
+            />
             <div className="form-grid">
-              <label>
-                Proyecto
-                <select
-                  value={task.projectId}
-                  disabled={!!task.parentId}
-                  onChange={(e) =>
-                    patch({ projectId: e.target.value, sectionId: null })
-                  }
-                >
-                  {projects
-                    .filter((p) => !p.data.archived || p.id === task.projectId)
-                    .map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.data.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label>
-                Sección
-                <select
-                  value={task.sectionId ?? ""}
-                  onChange={(e) => patch({ sectionId: e.target.value || null })}
-                >
-                  <option value="">Sin sección</option>
-                  {sections
-                    .filter((s) => s.data.projectId === task.projectId)
-                    .map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.data.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <div className="clearable-date">
-                <label>
-                  Fecha para hacerla
-                  <input
-                    type="date"
-                    value={task.scheduledDate ?? ""}
-                    onChange={(e) =>
-                      patch({
-                        scheduledDate: e.target.value || null,
-                        recurrence: e.target.value ? task.recurrence : null,
-                      })
-                    }
-                  />
-                </label>
-                {task.scheduledDate && (
-                  <button
-                    type="button"
-                    className="text-button clear-date"
-                    onClick={() =>
-                      patch({ scheduledDate: null, recurrence: null })
-                    }
-                  >
-                    <X size={15} aria-hidden="true" /> Quitar fecha para hacerla
-                  </button>
-                )}
-              </div>
-              <div className="clearable-date">
-                <label>
-                  Fecha límite
-                  <input
-                    type="date"
-                    value={task.deadline ?? ""}
-                    onChange={(e) =>
-                      patch({ deadline: e.target.value || null })
-                    }
-                  />
-                </label>
-                {task.deadline && (
-                  <button
-                    type="button"
-                    className="text-button clear-date"
-                    onClick={() => patch({ deadline: null })}
-                  >
-                    <X size={15} aria-hidden="true" /> Quitar fecha límite
-                  </button>
-                )}
-              </div>
               <div className="clearable-date">
                 <label>
                   Recordatorio
@@ -2388,85 +2267,6 @@ function TaskEditor({
                   </button>
                 )}
               </div>
-              <label>
-                Prioridad
-                <select
-                  value={task.priority}
-                  onChange={(e) => patch({ priority: Number(e.target.value) })}
-                >
-                  <option value={1}>P1 · Urgente</option>
-                  <option value={2}>P2 · Alta</option>
-                  <option value={3}>P3 · Media</option>
-                  <option value={4}>P4 · Normal</option>
-                </select>
-              </label>
-              <label>
-                Repetir
-                <select
-                  value={task.recurrence?.frequency ?? ""}
-                  onChange={(e) =>
-                    patch({
-                      recurrence: e.target.value
-                        ? {
-                            frequency: e.target.value as
-                              "day" | "week" | "month",
-                            interval: 1,
-                            anchor: "calendar",
-                            anchorDay: Number(
-                              (task.scheduledDate ?? today()).slice(-2),
-                            ),
-                          }
-                        : null,
-                      scheduledDate: e.target.value
-                        ? (task.scheduledDate ?? today())
-                        : task.scheduledDate,
-                    })
-                  }
-                >
-                  <option value="">No se repite</option>
-                  <option value="day">Cada día</option>
-                  <option value="week">Cada semana</option>
-                  <option value="month">Cada mes</option>
-                </select>
-              </label>
-              {task.recurrence && (
-                <>
-                  <label>
-                    Intervalo
-                    <input
-                      type="number"
-                      min={1}
-                      max={365}
-                      value={task.recurrence.interval}
-                      onChange={(e) =>
-                        patch({
-                          recurrence: {
-                            ...task.recurrence!,
-                            interval: Number(e.target.value),
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Contar desde
-                    <select
-                      value={task.recurrence.anchor}
-                      onChange={(e) =>
-                        patch({
-                          recurrence: {
-                            ...task.recurrence!,
-                            anchor: e.target.value as "calendar" | "completion",
-                          },
-                        })
-                      }
-                    >
-                      <option value="calendar">La fecha programada</option>
-                      <option value="completion">Cuando la complete</option>
-                    </select>
-                  </label>
-                </>
-              )}
             </div>
             {labels.length > 0 && (
               <fieldset className="labels-field">

@@ -11,7 +11,7 @@ const id = z.uuid();
 const sort = z.number().finite();
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 export const recurrenceSchema = z.object({
-  frequency: z.enum(["day", "week", "month"]),
+  frequency: z.enum(["day", "weekday", "week", "month", "year"]),
   interval: z.number().int().min(1).max(365),
   anchor: z.enum(["calendar", "completion"]),
   anchorDay: z.number().int().min(1).max(31).optional(),
@@ -26,6 +26,11 @@ export const taskSchema = z
     priority: z.number().int().min(1).max(4).default(4),
     labelIds: z.array(id).max(50).default([]),
     scheduledDate: dateSchema.nullable().default(null),
+    scheduledTime: z
+      .string()
+      .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+      .nullable()
+      .optional(),
     deadline: dateSchema.nullable().default(null),
     recurrence: recurrenceSchema.nullable().default(null),
     completedAt: z.iso.datetime().nullable().default(null),
@@ -128,15 +133,23 @@ export function nextOccurrence(
       ? Number(completedDate.slice(-2))
       : (rule.anchorDay ?? Number(date.slice(-2)));
   for (let i = 0; i < 10000; i++) {
-    if (rule.frequency === "month") {
+    if (rule.frequency === "month" || rule.frequency === "year") {
       const d = new Date(current + "T12:00:00Z");
       d.setUTCDate(1);
-      d.setUTCMonth(d.getUTCMonth() + rule.interval);
+      d.setUTCMonth(
+        d.getUTCMonth() + rule.interval * (rule.frequency === "year" ? 12 : 1),
+      );
       const last = new Date(
         Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0),
       ).getUTCDate();
       d.setUTCDate(Math.min(anchorDay, last));
       current = d.toISOString().slice(0, 10);
+    } else if (rule.frequency === "weekday") {
+      for (let remaining = rule.interval; remaining > 0;) {
+        current = addDays(current, 1);
+        const weekday = new Date(current + "T12:00:00Z").getUTCDay();
+        if (weekday > 0 && weekday < 6) remaining--;
+      }
     } else
       current = addDays(
         current,
@@ -151,13 +164,22 @@ export function completionPatch(
   completedDate: string,
   now = new Date().toISOString(),
 ): Partial<Task> {
-  if (task.recurrence && task.scheduledDate)
+  if (task.recurrence && task.scheduledDate) {
+    const scheduledDate = nextOccurrence(
+      task.scheduledDate,
+      task.recurrence,
+      completedDate,
+    );
+    const deliveryOffset =
+      task.deadline && task.deadline >= task.scheduledDate
+        ? (Date.parse(task.deadline) - Date.parse(task.scheduledDate)) /
+          86400_000
+        : null;
     return {
-      scheduledDate: nextOccurrence(
-        task.scheduledDate,
-        task.recurrence,
-        completedDate,
-      ),
+      scheduledDate,
+      ...(deliveryOffset !== null && {
+        deadline: addDays(scheduledDate, deliveryOffset),
+      }),
       completedAt: null,
       reminderAt: null,
       recurrence: {
@@ -166,6 +188,7 @@ export function completionPatch(
           task.recurrence.anchorDay ?? Number(task.scheduledDate.slice(-2)),
       },
     };
+  }
   return { completedAt: task.completedAt ? null : now };
 }
 export function conflictingFields(
