@@ -9,6 +9,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { promisify } from "node:util";
+import { Secret, TOTP } from "otpauth";
 import { z, ZodError } from "zod";
 import { pool } from "./db.js";
 import { entityView, HttpError, applyOperation } from "./operations.js";
@@ -19,12 +20,37 @@ import { operationSchema, today, type Entity } from "@pulso/shared";
 
 const scrypt = promisify(scryptCallback);
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+const passwordSchema = z.string().min(12).max(128);
+const otpSchema = z.string().regex(/^\d{6}$/);
+const sensitiveRoute = {
+  config: { rateLimit: { max: 10, timeWindow: "15 minutes" } },
+};
+async function passwordMatches(password: string, stored?: string) {
+  const [salt, expected] = (
+    stored ?? `${"0".repeat(32)}:${"0".repeat(128)}`
+  ).split(":");
+  const actual = (await scrypt(password, salt, 64)) as Buffer;
+  return timingSafeEqual(actual, Buffer.from(expected, "hex")) && !!stored;
+}
+async function passwordHash(password: string) {
+  const salt = randomBytes(16).toString("hex");
+  return `${salt}:${((await scrypt(password, salt, 64)) as Buffer).toString("hex")}`;
+}
+function totpStep(secret: string, token: string) {
+  const timestamp = Date.now();
+  const delta = new TOTP({ secret: Secret.fromBase32(secret) }).validate({
+    token,
+    window: 1,
+    timestamp,
+  });
+  return delta === null ? null : Math.floor(timestamp / 30_000) + delta;
+}
 const credentials = z.object({
   email: z
     .email()
     .max(254)
     .transform((s) => s.toLowerCase()),
-  password: z.string().min(12).max(128),
+  password: passwordSchema,
 });
 const userView = (u: any) => ({
   id: u.id as string,
@@ -110,9 +136,13 @@ export async function createApp(
       .code(500)
       .send({ error: "No se pudo completar la operación. Intenta de nuevo." });
   });
-  const setSession = async (userId: string, reply: any) => {
+  const setSession = async (
+    userId: string,
+    reply: any,
+    db: Pick<typeof pool, "query"> = pool,
+  ) => {
     const token = randomBytes(32).toString("base64url");
-    await pool.query(
+    await db.query(
       "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '30 days')",
       [hash(token), userId],
     );
@@ -201,21 +231,208 @@ export async function createApp(
     "/api/auth/login",
     { config: { rateLimit: { max: 10, timeWindow: "15 minutes" } } },
     async (req, reply) => {
-      const body = credentials.parse(req.body);
-      const u = (
-        await pool.query("SELECT * FROM users WHERE email=$1", [body.email])
-      ).rows[0];
-      const [salt, expected] = (
-        u?.password_hash ?? `${"0".repeat(32)}:${"0".repeat(128)}`
-      ).split(":");
-      const actual = (await scrypt(body.password, salt, 64)) as Buffer;
-      if (!u || !timingSafeEqual(actual, Buffer.from(expected, "hex")))
-        throw new HttpError(401, "Correo o contraseña incorrectos");
-      await pool.query("DELETE FROM sessions WHERE expires_at<now()");
-      await setSession(u.id, reply);
-      return { user: userView(u) };
+      const body = credentials
+        .extend({ otp: otpSchema.optional() })
+        .parse(req.body);
+      const c = await pool.connect();
+      try {
+        await c.query("BEGIN");
+        const {
+          rows: [u],
+        } = await c.query("SELECT * FROM users WHERE email=$1 FOR UPDATE", [
+          body.email,
+        ]);
+        if (!(await passwordMatches(body.password, u?.password_hash)))
+          throw new HttpError(401, "Correo o contraseña incorrectos");
+        if (u.totp_secret) {
+          if (!body.otp) {
+            await c.query("COMMIT");
+            return { requiresOtp: true };
+          }
+          const step = totpStep(u.totp_secret, body.otp);
+          if (
+            step === null ||
+            (u.totp_last_step !== null && step <= Number(u.totp_last_step))
+          )
+            throw new HttpError(
+              401,
+              "Código de autenticación incorrecto o ya utilizado",
+            );
+          await c.query("UPDATE users SET totp_last_step=$2 WHERE id=$1", [
+            u.id,
+            step,
+          ]);
+        }
+        await c.query("DELETE FROM sessions WHERE expires_at<now()");
+        await setSession(u.id, reply, c);
+        await c.query("COMMIT");
+        return { user: userView(u) };
+      } catch (error) {
+        await c.query("ROLLBACK");
+        reply.removeHeader("set-cookie");
+        throw error;
+      } finally {
+        c.release();
+      }
     },
   );
+  app.post("/api/auth/recover", sensitiveRoute, async (req) => {
+    const body = credentials
+      .extend({
+        recoveryCode: z
+          .string()
+          .trim()
+          .regex(/^[A-Za-z0-9_-]{43}$/),
+      })
+      .parse(req.body);
+    const result = await pool.query(
+      `WITH recovered AS (
+        UPDATE users SET password_hash=$3, recovery_hash=NULL, totp_secret=NULL,
+          totp_last_step=NULL, totp_pending_secret=NULL, totp_pending_expires_at=NULL
+        WHERE email=$1 AND recovery_hash=$2 RETURNING id
+      ), revoked AS (
+        DELETE FROM sessions WHERE user_id IN (SELECT id FROM recovered)
+      ) SELECT id FROM recovered`,
+      [body.email, hash(body.recoveryCode), await passwordHash(body.password)],
+    );
+    if (!result.rowCount)
+      throw new HttpError(401, "Correo o código de recuperación incorrectos");
+    return { ok: true };
+  });
+  app.get("/api/profile/security", async (req) => {
+    const { rows } = await pool.query(
+      'SELECT totp_secret IS NOT NULL AS enabled, recovery_hash IS NOT NULL AS "hasRecovery" FROM users WHERE id=$1',
+      [req.user!.id],
+    );
+    return rows[0];
+  });
+  app.post("/api/profile/security", sensitiveRoute, async (req) => {
+    const body = z
+      .discriminatedUnion("action", [
+        z.object({
+          action: z.literal("password"),
+          password: passwordSchema,
+          nextPassword: passwordSchema,
+          otp: otpSchema.optional(),
+        }),
+        z.object({
+          action: z.literal("recovery"),
+          password: passwordSchema,
+          otp: otpSchema.optional(),
+        }),
+        z.object({ action: z.literal("begin"), password: passwordSchema }),
+        z.object({
+          action: z.literal("enable"),
+          password: passwordSchema,
+          otp: otpSchema,
+        }),
+        z.object({
+          action: z.literal("disable"),
+          password: passwordSchema,
+          otp: otpSchema,
+        }),
+      ])
+      .parse(req.body);
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      const id = req.user!.id;
+      const {
+        rows: [u],
+      } = await c.query("SELECT * FROM users WHERE id=$1 FOR UPDATE", [id]);
+      const session = await c.query(
+        "SELECT 1 FROM sessions WHERE user_id=$1 AND token_hash=$2 AND expires_at>now()",
+        [id, hash(req.cookies.pulso_session!)],
+      );
+      if (!session.rowCount) throw new HttpError(401, "Tu sesión expiró");
+      if (!(await passwordMatches(body.password, u.password_hash)))
+        throw new HttpError(401, "Contraseña actual incorrecta");
+      if (u.totp_secret) {
+        if (body.action === "begin" || body.action === "enable")
+          throw new HttpError(
+            409,
+            "La autenticación de dos factores ya está activa",
+          );
+        const step = body.otp ? totpStep(u.totp_secret, body.otp) : null;
+        if (
+          step === null ||
+          (u.totp_last_step !== null && step <= Number(u.totp_last_step))
+        )
+          throw new HttpError(
+            401,
+            "Introduce un código vigente que no hayas utilizado",
+          );
+        await c.query("UPDATE users SET totp_last_step=$2 WHERE id=$1", [
+          id,
+          step,
+        ]);
+      }
+      let response: { recoveryCode?: string; secret?: string } = {};
+      switch (body.action) {
+        case "password":
+          await c.query("UPDATE users SET password_hash=$2 WHERE id=$1", [
+            id,
+            await passwordHash(body.nextPassword),
+          ]);
+          break;
+        case "recovery": {
+          const recoveryCode = randomBytes(32).toString("base64url");
+          await c.query("UPDATE users SET recovery_hash=$2 WHERE id=$1", [
+            id,
+            hash(recoveryCode),
+          ]);
+          response = { recoveryCode };
+          break;
+        }
+        case "begin": {
+          if (!u.recovery_hash)
+            throw new HttpError(409, "Antes guarda un código de recuperación");
+          const secret = new Secret({ size: 20 }).base32;
+          await c.query(
+            "UPDATE users SET totp_pending_secret=$2, totp_pending_expires_at=now()+interval '10 minutes' WHERE id=$1",
+            [id, secret],
+          );
+          response = { secret };
+          break;
+        }
+        case "enable": {
+          const secret = u.totp_pending_secret;
+          const step =
+            secret && u.totp_pending_expires_at > new Date()
+              ? totpStep(secret, body.otp)
+              : null;
+          if (!u.recovery_hash || step === null)
+            throw new HttpError(
+              400,
+              "Código incorrecto o configuración vencida",
+            );
+          await c.query(
+            "UPDATE users SET totp_secret=$2, totp_last_step=$3, totp_pending_secret=NULL, totp_pending_expires_at=NULL WHERE id=$1",
+            [id, secret, step],
+          );
+          break;
+        }
+        case "disable":
+          await c.query(
+            "UPDATE users SET totp_secret=NULL, totp_last_step=NULL WHERE id=$1",
+            [id],
+          );
+          break;
+      }
+      if (["password", "enable", "disable"].includes(body.action))
+        await c.query(
+          "DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2",
+          [id, hash(req.cookies.pulso_session!)],
+        );
+      await c.query("COMMIT");
+      return response;
+    } catch (e) {
+      await c.query("ROLLBACK");
+      throw e;
+    } finally {
+      c.release();
+    }
+  });
   app.get("/api/me", async (req) => ({ user: req.user }));
   app.post("/api/logout", async (req, reply) => {
     if (req.cookies.pulso_session)

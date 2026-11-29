@@ -2491,3 +2491,17 @@ html:has(.main-shell) {
     transform: translateY(-3px);
   }
 }
+
+.profile-security form {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.profile-security code {
+  display: block;
+  overflow-wrap: anywhere;
+  user-select: all;
+  padding: 10px;
+  background: var(--surface-soft);
+  border-radius: 8px;
+}

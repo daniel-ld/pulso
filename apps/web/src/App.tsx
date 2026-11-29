@@ -80,6 +80,7 @@ import {
   setThemePreference,
   subscribeTheme,
 } from "./theme";
+import { ProfileSecurity } from "./ProfileSecurity";
 import { Integrations, McpConsent } from "./Integrations";
 import { useConfirmation } from "./Confirmation";
 import { OAuthEntry } from "./OAuthEntry";
@@ -211,14 +212,32 @@ function Auth({
 }) {
   const [error, setError] = useState(initialError ?? "");
   const [busy, setBusy] = useState(false);
+  const [needsOtp, setNeedsOtp] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [authNotice, setAuthNotice] = useState("");
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const body = Object.fromEntries(new FormData(e.currentTarget));
+    const form = e.currentTarget;
+    const body = Object.fromEntries(new FormData(form));
     try {
-      const { user } = await api(setup ? "/auth/setup" : "/auth/login", body);
-      await onUser(user);
+      if (recovering) {
+        await api("/auth/recover", body);
+        form.reset();
+        setRecovering(false);
+        setNeedsOtp(false);
+        setAuthNotice(
+          "Contraseña restablecida. Inicia sesión y vuelve a configurar tu seguridad.",
+        );
+        return;
+      }
+      const result = await api(setup ? "/auth/setup" : "/auth/login", body);
+      if (result.requiresOtp) {
+        setNeedsOtp(true);
+        return;
+      }
+      await onUser(result.user);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -254,11 +273,19 @@ function Auth({
       </div>
       <section className="auth-form">
         <span className="eyebrow">TU ESPACIO PERSONAL</span>
-        <h2>{setup ? "Empecemos con calma." : "Qué bueno verte."}</h2>
+        <h2>
+          {setup
+            ? "Empecemos con calma."
+            : recovering
+              ? "Restablecer contraseña"
+              : "Qué bueno verte."}
+        </h2>
         <p>
           {setup
             ? "Crea tu cuenta. Esta instalación es solo para ti."
-            : "Entra para continuar con lo importante."}
+            : recovering
+              ? "Usa el código que guardaste en tu perfil. Al usarlo se cierran tus sesiones y se restablecen los dos factores."
+              : "Entra para continuar con lo importante."}
         </p>
         <form onSubmit={submit}>
           {setup && (
@@ -284,11 +311,13 @@ function Auth({
             />
           </label>
           <label>
-            Contraseña
+            {recovering ? "Contraseña nueva" : "Contraseña"}
             <input
               name="password"
               type="password"
-              autoComplete={setup ? "new-password" : "current-password"}
+              autoComplete={
+                setup || recovering ? "new-password" : "current-password"
+              }
               required
               minLength={12}
               maxLength={128}
@@ -310,6 +339,31 @@ function Auth({
               </small>
             </label>
           )}
+          {recovering && (
+            <label>
+              Código de recuperación
+              <input
+                name="recoveryCode"
+                autoComplete="off"
+                required
+                maxLength={43}
+              />
+            </label>
+          )}
+          {!recovering && needsOtp && (
+            <label>
+              Código de tu app autenticadora
+              <input
+                name="otp"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                required
+                autoFocus
+              />
+            </label>
+          )}
+          {authNotice && <p role="status">{authNotice}</p>}
           {error && (
             <p className="form-error" role="alert">
               {error}
@@ -320,9 +374,26 @@ function Auth({
               ? "Preparando…"
               : setup
                 ? "Crear mi espacio"
-                : "Entrar a Pulso"}
+                : recovering
+                  ? "Restablecer contraseña"
+                  : "Entrar a Pulso"}
           </button>
         </form>
+        {!setup && (
+          <button
+            className="text-button"
+            disabled={busy}
+            onClick={() => {
+              setRecovering(!recovering);
+              setError("");
+              setAuthNotice("");
+            }}
+          >
+            {recovering
+              ? "Volver al inicio de sesión"
+              : "¿Olvidaste tu contraseña?"}
+          </button>
+        )}
         <div className="auth-foot">
           <CloudCheck size={18} /> Tus tareas se guardan también en este
           dispositivo.
@@ -343,6 +414,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [sidebar, setSidebar] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [settings, setSettings] = useState(false);
+  const [profile, setProfile] = useState(false);
   const [sync, setSync] = useState<SyncState>({ mode: "online", message: "" });
   const pullStart = useRef<{ x: number; y: number; id: number } | null>(null);
   const [pullReady, setPullReady] = useState(false);
@@ -733,7 +805,11 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           <Logo />
           <span className="personal-badge">PERSONAL</span>
         </div>
-        <button className="account" onClick={() => setSettings(true)}>
+        <button
+          className="account"
+          onClick={() => setProfile(true)}
+          aria-label="Mi perfil"
+        >
           <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
           <span>
             <strong>{user.name}</strong>
@@ -1418,32 +1494,53 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             localStorage.setItem(goalKey, String(goal));
             setDailyGoal(goal);
           }}
-          user={user}
           projects={projects}
           trash={entities.filter((e) => !!e.deletedAt)}
           rejected={rejected}
           conflicts={conflicts}
           onClose={() => setSettings(false)}
           onNotice={setNotice}
-          onLogout={async () => {
-            if (
-              pending.length &&
-              !(await confirmAction({
-                title: "¿Cerrar sesión con cambios pendientes?",
-                description:
-                  "Tus cambios seguirán guardados en este dispositivo, pero aún no estarán disponibles en los demás.",
-                confirmLabel: "Cerrar sesión",
-                icon: "logout",
-              }))
-            )
-              return;
-            await run(async () => {
-              await api("/logout", {});
-              localStorage.removeItem("pulso-user");
-              onLogout();
-            });
-          }}
         />
+      )}
+      {profile && (
+        <Dialog title="Mi perfil" onClose={() => setProfile(false)}>
+          <div className="settings-body">
+            <div className="profile-card">
+              <span className="avatar">
+                {user.name.slice(0, 1).toUpperCase()}
+              </span>
+              <div>
+                <strong>{user.name}</strong>
+                <p>{user.email}</p>
+              </div>
+            </div>
+            <ProfileSecurity />
+            <button
+              type="button"
+              className="text-button"
+              onClick={async () => {
+                if (
+                  pending.length &&
+                  !(await confirmAction({
+                    title: "¿Cerrar sesión con cambios pendientes?",
+                    description:
+                      "Tus cambios seguirán guardados en este dispositivo, pero aún no estarán disponibles en los demás.",
+                    confirmLabel: "Cerrar sesión",
+                    icon: "logout",
+                  }))
+                )
+                  return;
+                await run(async () => {
+                  await api("/logout", {});
+                  localStorage.removeItem("pulso-user");
+                  onLogout();
+                });
+              }}
+            >
+              <LogOut size={16} /> Cerrar sesión
+            </button>
+          </div>
+        </Dialog>
       )}
       {(notice || undo) && (
         <div className="toast" role="status">
@@ -2337,25 +2434,21 @@ function CalendarView({
 function Settings({
   dailyGoal,
   onDailyGoalChange,
-  user,
   projects,
   trash,
   rejected,
   conflicts,
   onClose,
   onNotice,
-  onLogout,
 }: {
   dailyGoal: number;
   onDailyGoalChange: (goal: number) => void;
-  user: User;
   projects: Entity<Project>[];
   trash: Entity[];
   rejected: Pending[];
   conflicts: Pending[];
   onClose: () => void;
   onNotice: (s: string) => void;
-  onLogout: () => Promise<void>;
 }) {
   const confirmAction = useConfirmation();
   const [goalDraft, setGoalDraft] = useState(String(dailyGoal));
@@ -2452,16 +2545,8 @@ function Settings({
     }
   }
   return (
-    <Dialog title="Tu espacio, a tu manera" onClose={onClose} wide>
+    <Dialog title="Ajustes de Pulso" onClose={onClose} wide>
       <div className="settings-body">
-        <div className="profile-card">
-          <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
-          <div>
-            <strong>{user.name}</strong>
-            <p>{user.email}</p>
-          </div>
-          <span className="personal-badge">PERSONAL</span>
-        </div>
         <form
           className="daily-goal-settings"
           onSubmit={(event) => {
@@ -2727,14 +2812,6 @@ function Settings({
         )}
         <div className="settings-logout">
           <span>Pulso · Versión 0.1.0</span>
-          <button
-            className="text-button"
-            onClick={() => {
-              void onLogout();
-            }}
-          >
-            <LogOut size={16} /> Cerrar sesión
-          </button>
         </div>
       </div>
     </Dialog>

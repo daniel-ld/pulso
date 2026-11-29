@@ -233,6 +233,8 @@ export function McpConsent({
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [needsOtp, setNeedsOtp] = useState(false);
+  const [otp, setOtp] = useState("");
   useEffect(() => {
     if (!id) {
       setError("Falta la solicitud de conexión. Iníciala desde tu asistente.");
@@ -255,7 +257,16 @@ export function McpConsent({
     setBusy(true);
     setError("");
     try {
-      const { user: signedIn } = await api("/auth/login", { email, password });
+      const result = await api("/auth/login", {
+        email,
+        password,
+        otp: otp || undefined,
+      });
+      if (result.requiresOtp) {
+        setNeedsOtp(true);
+        return;
+      }
+      const signedIn = result.user;
       setPassword("");
       await onUser(signedIn);
     } catch (e) {
@@ -349,6 +360,19 @@ export function McpConsent({
                     onChange={(event) => setPassword(event.target.value)}
                   />
                 </label>
+                {needsOtp && (
+                  <label>
+                    Código de tu app autenticadora
+                    <input
+                      value={otp}
+                      onChange={(event) => setOtp(event.target.value)}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{6}"
+                      required
+                    />
+                  </label>
+                )}
                 <button className="primary" disabled={busy}>
                   {busy ? "Iniciando sesión…" : "Iniciar sesión y continuar"}
                 </button>

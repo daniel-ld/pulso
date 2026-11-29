@@ -67,6 +67,12 @@ export async function migrate() {
         kind text NOT NULL CHECK(kind IN ('access','refresh')), expires_at timestamptz NOT NULL, used_at timestamptz
       );
       CREATE INDEX IF NOT EXISTS mcp_tokens_connection ON mcp_tokens(connection_id);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_hash text;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret text;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step bigint;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_secret text;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_expires_at timestamptz;
+      INSERT INTO schema_migrations(version) VALUES (4) ON CONFLICT DO NOTHING;
       INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING;
     `);
     await c.query("COMMIT");

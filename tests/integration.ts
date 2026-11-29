@@ -1182,3 +1182,74 @@ test("recupera authorize atrapado por una PWA antigua y conserva el callback de 
     400,
   );
 });
+
+test("la seguridad de perfil exige contraseña, protege el acceso con TOTP y recupera una sola vez", async () => {
+  const { Secret, TOTP } = await import("otpauth");
+  const email = "prueba@example.test";
+  const password = "long-test-password-123";
+  const security = (payload: object) =>
+    app.inject({
+      method: "POST",
+      url: "/api/profile/security",
+      headers: headers(),
+      payload,
+    });
+  const login = (payload: object) =>
+    app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: { origin },
+      payload,
+    });
+  assert.equal(
+    (await security({ action: "recovery", password: "invalid-password" }))
+      .statusCode,
+    401,
+  );
+  assert.equal((await security({ action: "begin", password })).statusCode, 409);
+  const recovery = await security({ action: "recovery", password });
+  assert.equal(recovery.statusCode, 200, recovery.body);
+  const prepared = await security({ action: "begin", password });
+  assert.equal(prepared.statusCode, 200, prepared.body);
+  const totp = new TOTP({ secret: Secret.fromBase32(prepared.json().secret) });
+  const time = Math.floor(Date.now() / 30_000) * 30_000;
+  const enabled = await security({
+    action: "enable",
+    password,
+    otp: totp.generate({ timestamp: time - 30_000 }),
+  });
+  assert.equal(enabled.statusCode, 200, enabled.body);
+  const challenge = await login({ email, password });
+  assert.deepEqual(challenge.json(), { requiresOtp: true });
+  assert.equal(challenge.cookies.length, 0);
+  const otp = totp.generate({ timestamp: time });
+  assert.equal(
+    (await login({ email, password, otp })).cookies[0]?.name,
+    "pulso_session",
+  );
+  assert.equal((await login({ email, password, otp })).statusCode, 401);
+
+  const next = "replacement-test-password-456";
+  const recover = () =>
+    app.inject({
+      method: "POST",
+      url: "/api/auth/recover",
+      headers: { origin },
+      payload: {
+        email,
+        password: next,
+        recoveryCode: recovery.json().recoveryCode,
+      },
+    });
+  assert.equal((await recover()).statusCode, 200);
+  assert.equal((await recover()).statusCode, 401);
+  assert.equal(
+    (await app.inject({ url: "/api/me", headers: headers() })).statusCode,
+    401,
+  );
+  assert.equal((await login({ email, password })).statusCode, 401);
+  assert.equal(
+    (await login({ email, password: next })).cookies[0]?.name,
+    "pulso_session",
+  );
+});
