@@ -84,6 +84,7 @@ import { Avatar, PhotoSettings, Productivity } from "./AccountExtras";
 import { TaskPlanning } from "./TaskPlanning";
 import { ProfileSecurity } from "./ProfileSecurity";
 import { Integrations, McpConsent } from "./Integrations";
+import { dismissDialog } from "./dialogMotion";
 import { useConfirmation } from "./Confirmation";
 import { OAuthEntry } from "./OAuthEntry";
 
@@ -468,10 +469,23 @@ function AccountMenu({
       >
         <span
           className={`account-ring ${celebrating ? "daily-goal-celebrate" : ""}`}
-          style={{
-            background: `conic-gradient(var(--accent) ${Math.min((count ?? 0) / goal, 1) * 100}%, var(--line) 0)`,
-          }}
         >
+          <svg
+            className="account-ring-track"
+            viewBox="0 0 38 38"
+            aria-hidden="true"
+          >
+            <circle cx="19" cy="19" r="17.5" pathLength="100" />
+            <circle
+              cx="19"
+              cy="19"
+              r="17.5"
+              pathLength="100"
+              className="account-ring-progress"
+              strokeDasharray="100"
+              strokeDashoffset={100 - Math.min((count ?? 0) / goal, 1) * 100}
+            />
+          </svg>
           <Avatar name={name} photo={photo} />
         </span>
         <span className="account-name">
@@ -763,7 +777,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       const editing = (e.target as HTMLElement).matches(
         "input,textarea,select,[contenteditable]",
       );
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
         setEditor(null);
         setCreator(null);
         setSettings(false);
@@ -1652,7 +1666,19 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       )}
       {(notice || undo) && (
         <div className="toast" role="status">
-          <CheckCheck size={18} />
+          <CheckCheck
+            key={
+              undo && !notice
+                ? `${undo.entity.id}:${undo.entity.version}`
+                : "notice"
+            }
+            className={
+              undo && !notice && !undo.entity.data.completedAt
+                ? "completion-mark"
+                : undefined
+            }
+            size={18}
+          />
           <span>{notice || undo?.message}</span>
           {!notice && undo && (
             <button
@@ -1918,6 +1944,7 @@ function Dialog({
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
+    const close = () => dismissDialog(ref.current, onClose);
     return () => {
       if (dialog.open) dialog.close();
     };
@@ -1928,16 +1955,16 @@ function Dialog({
       ref={ref}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        close();
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) close();
       }}
     >
       <div className="dialog-inner">
         <header>
           <h2>{title}</h2>
-          <button className="icon-button" onClick={onClose} aria-label="Cerrar">
+          <button className="icon-button" onClick={close} aria-label="Cerrar">
             <X size={20} />
           </button>
         </header>

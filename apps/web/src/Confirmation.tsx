@@ -1,3 +1,4 @@
+import { dismissDialog } from "./dialogMotion";
 import {
   createContext,
   useCallback,
@@ -131,8 +132,10 @@ function ConfirmationDialog({
   function finish(confirmed: boolean) {
     if (decided.current) return;
     decided.current = true;
-    dialogRef.current?.close();
-    onDecision(confirmed);
+    dismissDialog(dialogRef.current, () => {
+      dialogRef.current?.close();
+      onDecision(confirmed);
+    });
   }
   return (
     <dialog
