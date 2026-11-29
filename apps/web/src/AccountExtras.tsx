@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { addDays, today } from "@pulso/shared";
-import { api } from "./store";
+import { api, type SyncState } from "./store";
 
 export function Avatar({
   name,
@@ -100,10 +100,12 @@ export function PhotoSettings({
 }
 
 export function Productivity({
+  sync,
   goal,
   onSettings,
   onCompleted,
 }: {
+  sync: SyncState;
   goal: number;
   onSettings: () => void;
   onCompleted: () => void;
@@ -112,6 +114,7 @@ export function Productivity({
   const [counts, setCounts] = useState<Record<string, number>>();
   const [error, setError] = useState("");
   useEffect(() => {
+    if (sync.mode !== "online") return;
     let active = true;
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     void api("/activity/history?" + new URLSearchParams({ zone }))
@@ -132,7 +135,7 @@ export function Productivity({
     return () => {
       active = false;
     };
-  }, []);
+  }, [sync]);
   const date = today();
   const weekday = (new Date(date + "T12:00:00Z").getUTCDay() + 6) % 7;
   const week = addDays(date, -weekday);

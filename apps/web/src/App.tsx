@@ -1605,6 +1605,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       {productivity && (
         <Dialog title="Productividad" onClose={() => setProductivity(false)}>
           <Productivity
+            sync={sync}
             goal={dailyGoal}
             onSettings={() => {
               setProductivity(false);
@@ -1684,7 +1685,23 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             <button
               onClick={() => {
                 void run(() =>
-                  mutate("task", undo.entity.id, objectData(undo.entity.data)),
+                  mutate(
+                    "task",
+                    undo.entity.id,
+                    undo.entity.data.recurrence && !undo.entity.data.completedAt
+                      ? {
+                          scheduledDate: undo.entity.data.scheduledDate,
+                          deadline: undo.entity.data.deadline,
+                          reminderAt: undo.entity.data.reminderAt,
+                          recurrence: undo.entity.data.recurrence,
+                        }
+                      : { completedAt: undo.entity.data.completedAt },
+                    undo.entity.data.recurrence && !undo.entity.data.completedAt
+                      ? "undoComplete"
+                      : "put",
+                    true,
+                    undo.entity.version + 1,
+                  ),
                 );
                 setUndo(null);
               }}

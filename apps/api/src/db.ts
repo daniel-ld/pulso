@@ -74,6 +74,15 @@ export async function migrate() {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_expires_at timestamptz;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar text;
       CREATE INDEX IF NOT EXISTS completions_owner_date ON completions(owner_id, completed_at);
+      WITH migration AS (
+        INSERT INTO schema_migrations(version) VALUES (6) ON CONFLICT DO NOTHING RETURNING version
+      ), ranked AS (
+        SELECT c.id, e.data->>'completedAt' AS completed,
+          row_number() OVER (PARTITION BY c.task_id ORDER BY c.completed_at DESC, c.id DESC) AS rank
+        FROM completions c JOIN entities e ON e.id=c.task_id AND e.owner_id=c.owner_id
+        WHERE c.occurrence LIKE 'once:%' AND EXISTS (SELECT 1 FROM migration)
+      )
+      DELETE FROM completions c USING ranked r WHERE c.id=r.id AND (r.completed IS NULL OR r.rank > 1);
       INSERT INTO schema_migrations(version) VALUES (5) ON CONFLICT DO NOTHING;
       INSERT INTO schema_migrations(version) VALUES (4) ON CONFLICT DO NOTHING;
       INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING;

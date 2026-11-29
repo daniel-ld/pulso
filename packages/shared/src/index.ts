@@ -94,7 +94,7 @@ export const operationSchema = z.object({
   id,
   entityId: id,
   type: z.enum(entityTypes),
-  action: z.enum(["put", "delete", "complete", "restore"]),
+  action: z.enum(["put", "delete", "complete", "undoComplete", "restore"]),
   baseVersion: z.number().int().nonnegative(),
   base: z.record(z.string(), z.unknown()),
   patch: z.record(z.string(), z.unknown()),

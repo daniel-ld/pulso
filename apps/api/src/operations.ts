@@ -97,16 +97,27 @@ export async function applyOperation(
     if (op.occurrence !== task.scheduledDate)
       return conflict(["scheduledDate"]);
     data = { ...task, ...completionPatch(task, date) };
-    if (!task.completedAt)
+    if (task.recurrence && !task.completedAt)
       await c.query(
         "INSERT INTO completions(id,owner_id,task_id,occurrence) VALUES($1,$2,$3,$4) ON CONFLICT(task_id,occurrence) DO NOTHING",
-        [
-          randomUUID(),
-          owner,
-          op.entityId,
-          task.recurrence ? op.occurrence : `once:${current.version}`,
-        ],
+        [randomUUID(), owner, op.entityId, op.occurrence],
       );
+  }
+  if (op.action === "undoComplete") {
+    if (op.type !== "task" || !current)
+      throw new HttpError(400, "Solo se deshacen cierres de tareas");
+    const previousDate = schemas.task.parse(data).scheduledDate;
+    if (
+      !previousDate ||
+      !(current.data as Task).recurrence ||
+      previousDate >= ((current.data as Task).scheduledDate ?? "")
+    )
+      return conflict(["scheduledDate"]);
+    const removed = await c.query(
+      "DELETE FROM completions WHERE owner_id=$1 AND task_id=$2 AND occurrence=$3",
+      [owner, op.entityId, previousDate],
+    );
+    if (!removed.rowCount) return conflict(["scheduledDate"]);
   }
   if (op.type === "project") {
     if (data.isInbox && !(current?.data as any)?.isInbox)
@@ -135,6 +146,27 @@ export async function applyOperation(
   } else {
     data = schemas[op.type].parse(data) as unknown as Record<string, unknown>;
     await validateReferences(c, owner, op.entityId, op.type, data);
+  }
+  if (op.type === "task" && op.action !== "delete") {
+    const before = (current?.data as Task | undefined)?.completedAt ?? null;
+    const after = (data as Task).completedAt;
+    if (before !== after) {
+      await c.query(
+        "DELETE FROM completions WHERE owner_id=$1 AND task_id=$2 AND occurrence LIKE 'once:%'",
+        [owner, op.entityId],
+      );
+      if (after)
+        await c.query(
+          "INSERT INTO completions(id,owner_id,task_id,occurrence,completed_at) VALUES($1,$2,$3,$4,$5)",
+          [
+            randomUUID(),
+            owner,
+            op.entityId,
+            `once:${current?.version ?? 0}`,
+            after,
+          ],
+        );
+    }
   }
   const resultRow = (
     await c.query(

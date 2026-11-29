@@ -1198,6 +1198,58 @@ test("historial de productividad agrupa cierres por día local y requiere sesió
   );
 });
 
+test("reabrir y deshacer corrigen el historial sin duplicar cierres", async () => {
+  for (const recurring of [false, true]) {
+    const id = randomUUID();
+    const task = taskSchema.parse({
+      title: "Probar productividad",
+      projectId: inbox,
+      scheduledDate: today("America/Mexico_City"),
+      recurrence: recurring
+        ? { frequency: "day", interval: 1, anchor: "calendar" }
+        : null,
+    });
+    const count = async () =>
+      Number(
+        (
+          await pool.query(
+            "SELECT count(*) FROM completions WHERE owner_id=$1 AND task_id=$2",
+            [ownerId, id],
+          )
+        ).rows[0].count,
+      );
+    const perform = async (operation: object) => {
+      const response = await push([operation]);
+      assert.equal(response.statusCode, 200, response.body);
+      const result = response.json().results[0];
+      assert.equal(result.status, "ok", response.body);
+      return result.entity;
+    };
+    const original = await perform(put("task", id, task));
+    const complete = (version: number) => ({
+      ...put("task", id, {}, version),
+      action: "complete",
+      occurrence: task.scheduledDate,
+    });
+    const closed = await perform(complete(original.version));
+    assert.equal(await count(), 1);
+    const revert = recurring
+      ? {
+          ...put("task", id, task, closed.version, closed.data),
+          action: "undoComplete",
+        }
+      : complete(closed.version);
+    const reopened = await perform(revert);
+    assert.equal(reopened.data.completedAt, null);
+    assert.equal(reopened.data.scheduledDate, task.scheduledDate);
+    assert.equal(await count(), 0);
+    await perform(revert);
+    assert.equal(await count(), 0);
+    await perform(complete(reopened.version));
+    assert.equal(await count(), 1);
+  }
+});
+
 test("la seguridad de perfil exige contraseña, protege el acceso con TOTP y recupera una sola vez", async () => {
   const { Secret, TOTP } = await import("otpauth");
   const email = "prueba@example.test";

@@ -98,9 +98,12 @@ export async function mutate(
   patch: Record<string, unknown>,
   action: Operation["action"] = "put",
   notify = true,
+  expectedVersion?: number,
 ) {
   await db.transaction("rw", db.entities, db.outbox, db.meta, async () => {
     const current = await db.entities.get(entityId);
+    if (expectedVersion !== undefined && current?.version !== expectedVersion)
+      throw new Error("La tarea cambió desde el último cierre.");
     if (current?.deletedAt && action !== "restore")
       throw new Error(
         "Este registro fue eliminado. Puedes recuperarlo desde la papelera.",
