@@ -2012,18 +2012,26 @@ kbd {
     animation: none !important;
   }
 }
-/* Regular controls remain readable; smaller sizes are limited to secondary metadata. */
+/* Workspace text scale shared by desktop and mobile. */
 .nav-item,
 .sidebar-add,
 .task-title,
 .view-tabs > button,
 .task-group > h2,
-.account strong {
-  font-size: 0.875rem;
+.account strong,
+label,
+.primary,
+.secondary {
+  font-size: 1rem;
 }
 .task-description,
-.page-subtitle {
-  font-size: 0.8125rem;
+.page-subtitle,
+.inline-add,
+.sidebar-search input,
+.settings-link,
+.text-button {
+  font-size: 0.9375rem;
+  line-height: 1.5;
 }
 .task-meta,
 .task-project,
@@ -2035,14 +2043,11 @@ kbd {
 .overview > div,
 .overview strong,
 .focus-card > p,
-.settings-link,
 .quiet-link,
-.sidebar-search input,
-.inline-add,
-.text-button,
 .task-meta .task-label,
-.auth-foot {
-  font-size: 0.75rem;
+.auth-foot,
+label small {
+  font-size: 0.8125rem;
 }
 .eyebrow,
 .page-heading .eyebrow,
@@ -2053,20 +2058,30 @@ kbd {
 .keyboard-note,
 .progress-ring p,
 .account small {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 @media (max-width: 760px) {
   .task-title {
-    font-size: 0.9375rem;
+    font-size: 1.0625rem;
   }
-  .nav-item {
-    font-size: 0.875rem;
+  .task-description,
+  .form-grid label {
+    font-size: 1rem;
   }
   .calendar-task {
-    font-size: 0.625rem;
+    font-size: 0.75rem;
   }
-  .task-meta {
-    font-size: 0.6875rem;
+}
+@media (max-width: 380px) {
+  .topbar {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+  .view-tabs {
+    gap: 12px;
+  }
+  .breadcrumb {
+    text-overflow: ellipsis;
   }
 }
 
@@ -2396,4 +2411,33 @@ textarea::placeholder {
 .mcp-login-form input {
   width: 100%;
   min-width: 0;
+}
+
+.clearable-date {
+  min-width: 0;
+}
+.clearable-date .clear-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+html:has(.main-shell) {
+  overscroll-behavior-y: contain;
+}
+.pull-status:not(:empty) {
+  position: fixed;
+  z-index: 5;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  padding: 10px 16px;
+  background: var(--accent, #6c48e5);
+  color: white;
+  white-space: nowrap;
+  pointer-events: none;
 }

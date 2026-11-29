@@ -5,6 +5,7 @@ import {
   useSyncExternalStore,
   type FormEvent,
   type ReactNode,
+  type TouchEvent,
 } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
@@ -343,6 +344,73 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [settings, setSettings] = useState(false);
   const [sync, setSync] = useState<SyncState>({ mode: "online", message: "" });
+  const pullStart = useRef<{ x: number; y: number; id: number } | null>(null);
+  const [pullReady, setPullReady] = useState(false);
+  const [pullSyncing, setPullSyncing] = useState(false);
+
+  function resetPull() {
+    pullStart.current = null;
+    setPullReady(false);
+  }
+
+  function startPull(event: TouchEvent<HTMLElement>) {
+    resetPull();
+    if (
+      event.touches.length !== 1 ||
+      window.scrollY > 0 ||
+      sync.mode === "syncing" ||
+      pullSyncing ||
+      (event.target instanceof Element &&
+        event.target.closest(
+          "input, textarea, select, [contenteditable], [draggable=true]",
+        ))
+    )
+      return;
+    const touch = event.touches[0];
+    pullStart.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      id: touch.identifier,
+    };
+  }
+
+  function movePull(event: TouchEvent<HTMLElement>) {
+    const start = pullStart.current;
+    if (!start) return;
+    const touch = event.touches[0];
+    if (
+      event.touches.length !== 1 ||
+      touch.identifier !== start.id ||
+      window.scrollY > 0
+    ) {
+      resetPull();
+      return;
+    }
+    const dx = Math.abs(touch.clientX - start.x);
+    const dy = touch.clientY - start.y;
+    if (dy < -12 || (dx > 20 && dx > dy)) {
+      resetPull();
+      return;
+    }
+    setPullReady(dy >= 76 && dy > dx * 1.5);
+  }
+
+  function finishPull(event: TouchEvent<HTMLElement>) {
+    const start = pullStart.current;
+    resetPull();
+    const touch = event.changedTouches[0];
+    if (
+      !start ||
+      event.touches.length ||
+      touch?.identifier !== start.id ||
+      window.scrollY > 0
+    )
+      return;
+    const dy = touch.clientY - start.y;
+    if (dy < 76 || dy <= Math.abs(touch.clientX - start.x) * 1.5) return;
+    setPullSyncing(true);
+    void synchronize().finally(() => setPullSyncing(false));
+  }
   const [notice, setNotice] = useState("");
   const [showCompleted, setShowCompleted] = useState(false);
   const [renaming, setRenaming] = useState<Entity<Project> | null>(null);
@@ -765,7 +833,22 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             </span>
           </button>
         </header>
-        <main className="content">
+        <main
+          className="content"
+          onTouchStart={startPull}
+          onTouchMove={movePull}
+          onTouchEnd={finishPull}
+          onTouchCancel={resetPull}
+        >
+          <div className="pull-status" role="status">
+            {pullSyncing ? (
+              <>
+                <RefreshCw className="spin" size={16} /> Actualizando tareas…
+              </>
+            ) : pullReady ? (
+              "Suelta para actualizar"
+            ) : null}
+          </div>
           <div className="page-heading">
             <div>
               <p className="eyebrow">
@@ -1715,53 +1798,86 @@ function TaskEditor({
                 ))}
             </select>
           </label>
-          <label>
-            Fecha para hacerla
-            <input
-              type="date"
-              value={task.scheduledDate ?? ""}
-              onChange={(e) =>
-                patch({
-                  scheduledDate: e.target.value || null,
-                  recurrence: e.target.value ? task.recurrence : null,
-                })
-              }
-            />
-          </label>
-          <label>
-            Fecha límite
-            <input
-              type="date"
-              value={task.deadline ?? ""}
-              onChange={(e) => patch({ deadline: e.target.value || null })}
-            />
-          </label>
-          <label>
-            Recordatorio
-            <input
-              type="datetime-local"
-              value={
-                task.reminderAt
-                  ? new Date(
-                      new Date(task.reminderAt).getTime() -
-                        new Date(task.reminderAt).getTimezoneOffset() * 60000,
-                    )
-                      .toISOString()
-                      .slice(0, 16)
-                  : ""
-              }
-              onChange={(e) =>
-                patch({
-                  reminderAt: e.target.value
-                    ? new Date(e.target.value).toISOString()
-                    : null,
-                })
-              }
-            />
-            <small>
-              Hora de este dispositivo. Activa los avisos en Ajustes.
-            </small>
-          </label>
+          <div className="clearable-date">
+            <label>
+              Fecha para hacerla
+              <input
+                type="date"
+                value={task.scheduledDate ?? ""}
+                onChange={(e) =>
+                  patch({
+                    scheduledDate: e.target.value || null,
+                    recurrence: e.target.value ? task.recurrence : null,
+                  })
+                }
+              />
+            </label>
+            {task.scheduledDate && (
+              <button
+                type="button"
+                className="text-button clear-date"
+                onClick={() => patch({ scheduledDate: null, recurrence: null })}
+              >
+                <X size={15} aria-hidden="true" /> Quitar fecha para hacerla
+              </button>
+            )}
+          </div>
+          <div className="clearable-date">
+            <label>
+              Fecha límite
+              <input
+                type="date"
+                value={task.deadline ?? ""}
+                onChange={(e) => patch({ deadline: e.target.value || null })}
+              />
+            </label>
+            {task.deadline && (
+              <button
+                type="button"
+                className="text-button clear-date"
+                onClick={() => patch({ deadline: null })}
+              >
+                <X size={15} aria-hidden="true" /> Quitar fecha límite
+              </button>
+            )}
+          </div>
+          <div className="clearable-date">
+            <label>
+              Recordatorio
+              <input
+                type="datetime-local"
+                value={
+                  task.reminderAt
+                    ? new Date(
+                        new Date(task.reminderAt).getTime() -
+                          new Date(task.reminderAt).getTimezoneOffset() * 60000,
+                      )
+                        .toISOString()
+                        .slice(0, 16)
+                    : ""
+                }
+                onChange={(e) =>
+                  patch({
+                    reminderAt: e.target.value
+                      ? new Date(e.target.value).toISOString()
+                      : null,
+                  })
+                }
+              />
+              <small>
+                Hora de este dispositivo. Activa los avisos en Ajustes.
+              </small>
+            </label>
+            {task.reminderAt && (
+              <button
+                type="button"
+                className="text-button clear-date"
+                onClick={() => patch({ reminderAt: null })}
+              >
+                <X size={15} aria-hidden="true" /> Quitar recordatorio
+              </button>
+            )}
+          </div>
           <label>
             Prioridad
             <select
