@@ -2452,3 +2452,42 @@ html:has(.main-shell) {
   white-space: nowrap;
   pointer-events: none;
 }
+
+.daily-goal {
+  padding: 14px 16px;
+  margin-bottom: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.daily-goal-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.daily-goal p {
+  margin: 6px 0;
+  color: var(--muted);
+}
+.daily-goal progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.daily-goal-settings label {
+  max-width: 260px;
+  margin-bottom: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .daily-goal-celebrate {
+    animation: daily-goal-celebration 800ms ease-out;
+  }
+}
+@keyframes daily-goal-celebration {
+  30% {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 5px var(--surface-soft);
+    transform: translateY(-3px);
+  }
+}

@@ -422,7 +422,78 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
     message: string;
   } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const todayDate = today();
+  const [todayDate, setTodayDate] = useState(today);
+  const goalKey = `pulso-daily-goal:${user.id}`;
+  const [dailyGoal, setDailyGoal] = useState(() => {
+    const saved = Number(localStorage.getItem(goalKey));
+    return Number.isInteger(saved) && saved >= 1 && saved <= 999 ? saved : 5;
+  });
+  const [dailyActivity, setDailyActivity] = useState<{
+    date: string;
+    count: number;
+  }>();
+  const [celebration, setCelebration] = useState(false);
+  const previousProgress = useRef<
+    { date: string; goal: number; count: number } | undefined
+  >(undefined);
+  const completedToday =
+    dailyActivity?.date === todayDate ? dailyActivity.count : undefined;
+
+  useEffect(() => {
+    const updateDay = () => setTodayDate(today());
+    const timer = window.setInterval(updateDay, 15_000);
+    window.addEventListener("focus", updateDay);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", updateDay);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (sync.mode !== "online") return;
+    let current = true;
+    const params = new URLSearchParams({
+      start: new Date(todayDate + "T00:00:00").toISOString(),
+      end: new Date(addDays(todayDate, 1) + "T00:00:00").toISOString(),
+    });
+    void api("/activity/daily?" + params)
+      .then(({ count }) => {
+        if (current) setDailyActivity({ date: todayDate, count });
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [todayDate, sync]);
+
+  useEffect(() => {
+    if (completedToday === undefined) return;
+    const previous = previousProgress.current;
+    previousProgress.current = {
+      date: todayDate,
+      goal: dailyGoal,
+      count: completedToday,
+    };
+    if (
+      previous?.date !== todayDate ||
+      previous.goal !== dailyGoal ||
+      previous.count >= dailyGoal ||
+      completedToday < dailyGoal
+    )
+      return;
+
+    const celebrationKey = `pulso-goal-celebrated:${user.id}`;
+    if (localStorage.getItem(celebrationKey) === todayDate) return;
+    localStorage.setItem(celebrationKey, todayDate);
+    setCelebration(true);
+  }, [completedToday, dailyGoal, todayDate, user.id]);
+
+  useEffect(() => {
+    if (!celebration) return;
+    const timer = window.setTimeout(() => setCelebration(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [celebration]);
+
   const active = entities.filter((e) => !e.deletedAt);
   const projects = active.filter(
     (e) => e.type === "project",
@@ -921,6 +992,35 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
               <button onClick={() => setSettings(true)}>Resolver</button>
             </div>
           )}
+          {view.kind === "today" && (
+            <section
+              className={`daily-goal ${celebration ? "daily-goal-celebrate" : ""}`}
+              aria-label="Meta diaria"
+            >
+              <div className="daily-goal-heading">
+                <strong>Meta diaria</strong>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => setSettings(true)}
+                >
+                  Cambiar meta
+                </button>
+              </div>
+              <p role="status">
+                {completedToday === undefined
+                  ? "Progreso disponible al sincronizar"
+                  : `${completedToday} de ${dailyGoal} tareas cerradas${completedToday >= dailyGoal ? " · ¡Meta cumplida!" : ""}`}
+              </p>
+              {completedToday !== undefined && (
+                <progress
+                  aria-label="Tareas cerradas hoy"
+                  max={dailyGoal}
+                  value={Math.min(completedToday, dailyGoal)}
+                />
+              )}
+            </section>
+          )}
           <div className="workspace-columns">
             <section className="task-area">
               <div className="view-toolbar">
@@ -1313,6 +1413,11 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       )}
       {settings && (
         <Settings
+          dailyGoal={dailyGoal}
+          onDailyGoalChange={(goal) => {
+            localStorage.setItem(goalKey, String(goal));
+            setDailyGoal(goal);
+          }}
           user={user}
           projects={projects}
           trash={entities.filter((e) => !!e.deletedAt)}
@@ -2230,6 +2335,8 @@ function CalendarView({
 }
 
 function Settings({
+  dailyGoal,
+  onDailyGoalChange,
   user,
   projects,
   trash,
@@ -2239,6 +2346,8 @@ function Settings({
   onNotice,
   onLogout,
 }: {
+  dailyGoal: number;
+  onDailyGoalChange: (goal: number) => void;
   user: User;
   projects: Entity<Project>[];
   trash: Entity[];
@@ -2249,6 +2358,7 @@ function Settings({
   onLogout: () => Promise<void>;
 }) {
   const confirmAction = useConfirmation();
+  const [goalDraft, setGoalDraft] = useState(String(dailyGoal));
   const theme = useSyncExternalStore(subscribeTheme, getThemePreference);
   const [busy, setBusy] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
@@ -2352,6 +2462,34 @@ function Settings({
           </div>
           <span className="personal-badge">PERSONAL</span>
         </div>
+        <form
+          className="daily-goal-settings"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const goal = Number(goalDraft);
+            if (!Number.isInteger(goal) || goal < 1 || goal > 999) return;
+            onDailyGoalChange(goal);
+            onNotice("Meta diaria guardada");
+          }}
+        >
+          <h3>Meta diaria</h3>
+          <label>
+            Tareas que quieres cerrar al día
+            <input
+              type="number"
+              min="1"
+              max="999"
+              step="1"
+              required
+              value={goalDraft}
+              onChange={(event) => setGoalDraft(event.target.value)}
+            />
+          </label>
+          <button type="submit" className="secondary">
+            Guardar meta
+          </button>
+          <p>La meta se guarda en este dispositivo.</p>
+        </form>
         <fieldset className="theme-picker">
           <legend>Apariencia</legend>
           <p>Elige cómo se ve Pulso en este dispositivo.</p>

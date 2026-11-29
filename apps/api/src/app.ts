@@ -301,6 +301,19 @@ export async function createApp(
       c.release();
     }
   });
+  app.get("/api/activity/daily", async (req) => {
+    const { start, end } = z
+      .object({ start: z.iso.datetime(), end: z.iso.datetime() })
+      .parse(req.query);
+    const duration = Date.parse(end) - Date.parse(start);
+    if (duration <= 0 || duration > 26 * 60 * 60 * 1000)
+      throw new HttpError(400, "Selecciona un intervalo de un día");
+    const result = await pool.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM completions WHERE owner_id=$1 AND completed_at >= $2 AND completed_at < $3",
+      [req.user!.id, start, end],
+    );
+    return result.rows[0];
+  });
   app.get("/api/activity", async (req) => ({
     completions: (
       await pool.query(
