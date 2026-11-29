@@ -2649,3 +2649,75 @@ html:has(.main-shell) {
     flex: none;
   }
 }
+
+.task-editor-layout,
+.task-editor-main,
+.task-editor-properties {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  min-width: 0;
+}
+.dialog.task-detail {
+  width: min(940px, calc(100% - 32px));
+}
+.task-detail .task-editor-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 32%);
+  align-items: start;
+  gap: 24px;
+}
+.dialog .task-editor-main .title-input {
+  min-height: 2.8em;
+  field-sizing: content;
+  resize: vertical;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.task-detail .task-editor-main .description-input {
+  min-height: 110px;
+  field-sizing: content;
+  line-height: 1.6;
+}
+.task-detail .task-editor-properties {
+  padding: 16px;
+  background: var(--surface-soft);
+  border-radius: 12px;
+}
+.task-detail .task-editor-properties .form-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.task-editor-properties h3,
+.task-editor-subtasks h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.task-editor-subtasks {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.task-editor-subtasks ul {
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.task-editor-subtasks li {
+  padding: 5px 0;
+}
+.subtask-entry {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.subtask-entry input {
+  min-width: 0;
+  flex: 1;
+}
+@media (max-width: 760px) {
+  .dialog.task-detail {
+    width: calc(100% - 24px);
+  }
+  .task-detail .task-editor-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+}

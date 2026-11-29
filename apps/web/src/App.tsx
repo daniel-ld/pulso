@@ -1582,6 +1582,16 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           labels={labels}
           tasks={tasks}
           onClose={() => setEditor(null)}
+          onAddSubtask={async (parent, title) => {
+            const data = taskSchema.parse({
+              title,
+              parentId: parent.id,
+              projectId: parent.data.projectId,
+              sectionId: parent.data.sectionId,
+              sortOrder: Date.now(),
+            });
+            await mutate("task", crypto.randomUUID(), objectData(data));
+          }}
           onSave={async (data, id) => {
             await mutate("task", id ?? crypto.randomUUID(), objectData(data));
             setEditor(null);
@@ -1943,11 +1953,13 @@ function Dialog({
   onClose,
   children,
   wide = false,
+  className = "",
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -1959,7 +1971,7 @@ function Dialog({
   }, []);
   return (
     <dialog
-      className={`dialog ${wide ? "wide" : ""}`}
+      className={`dialog ${wide ? "wide" : ""} ${className}`}
       ref={ref}
       onCancel={(e) => {
         e.preventDefault();
@@ -1989,6 +2001,7 @@ function TaskEditor({
   tasks,
   onClose,
   onSave,
+  onAddSubtask,
 }: {
   editor: Editor;
   projects: Entity<Project>[];
@@ -1996,6 +2009,7 @@ function TaskEditor({
   labels: Entity<Label>[];
   tasks: TaskEntity[];
   onClose: () => void;
+  onAddSubtask: (parent: TaskEntity, title: string) => Promise<void>;
   onSave: (data: Task, id?: string) => Promise<void>;
 }) {
   const [task, setTask] = useState<Task>(
@@ -2013,6 +2027,24 @@ function TaskEditor({
   const [title, setTitle] = useState(editor.entity?.data.title ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [subtaskTitle, setSubtaskTitle] = useState("");
+  const [addingSubtask, setAddingSubtask] = useState(false);
+  const children = editor.entity
+    ? tasks.filter((item) => item.data.parentId === editor.entity!.id)
+    : [];
+  async function addSubtask() {
+    if (!editor.entity || !subtaskTitle.trim() || addingSubtask) return;
+    setAddingSubtask(true);
+    setError("");
+    try {
+      await onAddSubtask(editor.entity, subtaskTitle.trim());
+      setSubtaskTitle("");
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setAddingSubtask(false);
+    }
+  }
   const patch = (p: Partial<Task>) => setTask((t) => ({ ...t, ...p }));
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -2087,268 +2119,339 @@ function TaskEditor({
     <Dialog
       title={
         editor.entity
-          ? "Un poco más de detalle"
+          ? "Detalle de tarea"
           : editor.parentId
             ? "Nueva subtarea"
             : "¿Qué tienes en mente?"
       }
       onClose={onClose}
       wide
+      className={editor.entity ? "task-detail" : ""}
     >
       <form onSubmit={save}>
-        <input
-          className="title-input"
-          aria-label="Título de la tarea"
-          autoFocus
-          required
-          maxLength={500}
-          placeholder="Algo que quieras hacer…"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <textarea
-          className="description-input"
-          aria-label="Descripción"
-          placeholder="Añade detalles, ideas o un primer paso"
-          value={task.description}
-          maxLength={10000}
-          onChange={(e) => patch({ description: e.target.value })}
-        />
-        <div className="smart-helper">
-          <Sparkles size={14} />
-          <span>Prueba “Leer mañana p2” o “Caminar cada día”</span>
-          <button type="button" onClick={parseTitle}>
-            Detectar
-          </button>
-        </div>
-        <div className="form-grid">
-          <label>
-            Proyecto
-            <select
-              value={task.projectId}
-              disabled={!!task.parentId}
-              onChange={(e) =>
-                patch({ projectId: e.target.value, sectionId: null })
-              }
-            >
-              {projects
-                .filter((p) => !p.data.archived || p.id === task.projectId)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.data.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            Sección
-            <select
-              value={task.sectionId ?? ""}
-              onChange={(e) => patch({ sectionId: e.target.value || null })}
-            >
-              <option value="">Sin sección</option>
-              {sections
-                .filter((s) => s.data.projectId === task.projectId)
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.data.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <div className="clearable-date">
-            <label>
-              Fecha para hacerla
-              <input
-                type="date"
-                value={task.scheduledDate ?? ""}
-                onChange={(e) =>
-                  patch({
-                    scheduledDate: e.target.value || null,
-                    recurrence: e.target.value ? task.recurrence : null,
-                  })
-                }
-              />
-            </label>
-            {task.scheduledDate && (
-              <button
-                type="button"
-                className="text-button clear-date"
-                onClick={() => patch({ scheduledDate: null, recurrence: null })}
-              >
-                <X size={15} aria-hidden="true" /> Quitar fecha para hacerla
-              </button>
+        <div className="task-editor-layout">
+          <section
+            className="task-editor-main"
+            aria-label="Contenido de la tarea"
+          >
+            <textarea
+              rows={editor.entity ? 2 : 1}
+              className="title-input"
+              aria-label="Título de la tarea"
+              autoFocus={!editor.entity}
+              required
+              maxLength={500}
+              placeholder="Algo que quieras hacer…"
+              value={title}
+              onChange={(e) => setTitle(e.target.value.replace(/\r?\n/g, " "))}
+            />
+            <textarea
+              className="description-input"
+              aria-label="Descripción"
+              placeholder="Añade detalles, ideas o un primer paso"
+              value={task.description}
+              maxLength={10000}
+              onChange={(e) => patch({ description: e.target.value })}
+            />
+            {!editor.entity && (
+              <div className="smart-helper">
+                <Sparkles size={14} />
+                <span>Prueba “Leer mañana p2” o “Caminar cada día”</span>
+                <button type="button" onClick={parseTitle}>
+                  Detectar
+                </button>
+              </div>
             )}
-          </div>
-          <div className="clearable-date">
-            <label>
-              Fecha límite
-              <input
-                type="date"
-                value={task.deadline ?? ""}
-                onChange={(e) => patch({ deadline: e.target.value || null })}
-              />
-            </label>
-            {task.deadline && (
-              <button
-                type="button"
-                className="text-button clear-date"
-                onClick={() => patch({ deadline: null })}
-              >
-                <X size={15} aria-hidden="true" /> Quitar fecha límite
-              </button>
-            )}
-          </div>
-          <div className="clearable-date">
-            <label>
-              Recordatorio
-              <input
-                type="datetime-local"
-                value={
-                  task.reminderAt
-                    ? new Date(
-                        new Date(task.reminderAt).getTime() -
-                          new Date(task.reminderAt).getTimezoneOffset() * 60000,
-                      )
-                        .toISOString()
-                        .slice(0, 16)
-                    : ""
-                }
-                onChange={(e) =>
-                  patch({
-                    reminderAt: e.target.value
-                      ? new Date(e.target.value).toISOString()
-                      : null,
-                  })
-                }
-              />
-              <small>
-                Hora de este dispositivo. Activa los avisos en Ajustes.
-              </small>
-            </label>
-            {task.reminderAt && (
-              <button
-                type="button"
-                className="text-button clear-date"
-                onClick={() => patch({ reminderAt: null })}
-              >
-                <X size={15} aria-hidden="true" /> Quitar recordatorio
-              </button>
-            )}
-          </div>
-          <label>
-            Prioridad
-            <select
-              value={task.priority}
-              onChange={(e) => patch({ priority: Number(e.target.value) })}
-            >
-              <option value={1}>P1 · Urgente</option>
-              <option value={2}>P2 · Alta</option>
-              <option value={3}>P3 · Media</option>
-              <option value={4}>P4 · Normal</option>
-            </select>
-          </label>
-          <label>
-            Repetir
-            <select
-              value={task.recurrence?.frequency ?? ""}
-              onChange={(e) =>
-                patch({
-                  recurrence: e.target.value
-                    ? {
-                        frequency: e.target.value as "day" | "week" | "month",
-                        interval: 1,
-                        anchor: "calendar",
-                        anchorDay: Number(
-                          (task.scheduledDate ?? today()).slice(-2),
-                        ),
+            {editor.entity && (
+              <section className="task-editor-subtasks" aria-label="Subtareas">
+                <h3>Subtareas</h3>
+                {children.length > 0 && (
+                  <ul>
+                    {children.map(({ id, data }) => (
+                      <li key={id}>
+                        <span
+                          aria-label={
+                            data.completedAt ? "Completada" : "Pendiente"
+                          }
+                        >
+                          {data.completedAt ? "✓" : "○"}
+                        </span>{" "}
+                        {data.title}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="subtask-entry">
+                  <input
+                    aria-label="Título de la subtarea"
+                    maxLength={500}
+                    placeholder="Escribe una subtarea"
+                    value={subtaskTitle}
+                    onChange={(event) => setSubtaskTitle(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        void addSubtask();
                       }
-                    : null,
-                  scheduledDate: e.target.value
-                    ? (task.scheduledDate ?? today())
-                    : task.scheduledDate,
-                })
-              }
-            >
-              <option value="">No se repite</option>
-              <option value="day">Cada día</option>
-              <option value="week">Cada semana</option>
-              <option value="month">Cada mes</option>
-            </select>
-          </label>
-          {task.recurrence && (
-            <>
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={addingSubtask || !subtaskTitle.trim()}
+                    onClick={() => void addSubtask()}
+                  >
+                    <Plus size={16} /> Añadir
+                  </button>
+                </div>
+              </section>
+            )}
+          </section>
+          <section
+            className="task-editor-properties"
+            aria-label="Propiedades de la tarea"
+          >
+            {editor.entity && <h3>Propiedades</h3>}
+            <div className="form-grid">
               <label>
-                Intervalo
-                <input
-                  type="number"
-                  min={1}
-                  max={365}
-                  value={task.recurrence.interval}
+                Proyecto
+                <select
+                  value={task.projectId}
+                  disabled={!!task.parentId}
                   onChange={(e) =>
-                    patch({
-                      recurrence: {
-                        ...task.recurrence!,
-                        interval: Number(e.target.value),
-                      },
-                    })
+                    patch({ projectId: e.target.value, sectionId: null })
                   }
-                />
+                >
+                  {projects
+                    .filter((p) => !p.data.archived || p.id === task.projectId)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.data.name}
+                      </option>
+                    ))}
+                </select>
               </label>
               <label>
-                Contar desde
+                Sección
                 <select
-                  value={task.recurrence.anchor}
+                  value={task.sectionId ?? ""}
+                  onChange={(e) => patch({ sectionId: e.target.value || null })}
+                >
+                  <option value="">Sin sección</option>
+                  {sections
+                    .filter((s) => s.data.projectId === task.projectId)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.data.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <div className="clearable-date">
+                <label>
+                  Fecha para hacerla
+                  <input
+                    type="date"
+                    value={task.scheduledDate ?? ""}
+                    onChange={(e) =>
+                      patch({
+                        scheduledDate: e.target.value || null,
+                        recurrence: e.target.value ? task.recurrence : null,
+                      })
+                    }
+                  />
+                </label>
+                {task.scheduledDate && (
+                  <button
+                    type="button"
+                    className="text-button clear-date"
+                    onClick={() =>
+                      patch({ scheduledDate: null, recurrence: null })
+                    }
+                  >
+                    <X size={15} aria-hidden="true" /> Quitar fecha para hacerla
+                  </button>
+                )}
+              </div>
+              <div className="clearable-date">
+                <label>
+                  Fecha límite
+                  <input
+                    type="date"
+                    value={task.deadline ?? ""}
+                    onChange={(e) =>
+                      patch({ deadline: e.target.value || null })
+                    }
+                  />
+                </label>
+                {task.deadline && (
+                  <button
+                    type="button"
+                    className="text-button clear-date"
+                    onClick={() => patch({ deadline: null })}
+                  >
+                    <X size={15} aria-hidden="true" /> Quitar fecha límite
+                  </button>
+                )}
+              </div>
+              <div className="clearable-date">
+                <label>
+                  Recordatorio
+                  <input
+                    type="datetime-local"
+                    value={
+                      task.reminderAt
+                        ? new Date(
+                            new Date(task.reminderAt).getTime() -
+                              new Date(task.reminderAt).getTimezoneOffset() *
+                                60000,
+                          )
+                            .toISOString()
+                            .slice(0, 16)
+                        : ""
+                    }
+                    onChange={(e) =>
+                      patch({
+                        reminderAt: e.target.value
+                          ? new Date(e.target.value).toISOString()
+                          : null,
+                      })
+                    }
+                  />
+                  <small>
+                    Hora de este dispositivo. Activa los avisos en Ajustes.
+                  </small>
+                </label>
+                {task.reminderAt && (
+                  <button
+                    type="button"
+                    className="text-button clear-date"
+                    onClick={() => patch({ reminderAt: null })}
+                  >
+                    <X size={15} aria-hidden="true" /> Quitar recordatorio
+                  </button>
+                )}
+              </div>
+              <label>
+                Prioridad
+                <select
+                  value={task.priority}
+                  onChange={(e) => patch({ priority: Number(e.target.value) })}
+                >
+                  <option value={1}>P1 · Urgente</option>
+                  <option value={2}>P2 · Alta</option>
+                  <option value={3}>P3 · Media</option>
+                  <option value={4}>P4 · Normal</option>
+                </select>
+              </label>
+              <label>
+                Repetir
+                <select
+                  value={task.recurrence?.frequency ?? ""}
                   onChange={(e) =>
                     patch({
-                      recurrence: {
-                        ...task.recurrence!,
-                        anchor: e.target.value as "calendar" | "completion",
-                      },
+                      recurrence: e.target.value
+                        ? {
+                            frequency: e.target.value as
+                              "day" | "week" | "month",
+                            interval: 1,
+                            anchor: "calendar",
+                            anchorDay: Number(
+                              (task.scheduledDate ?? today()).slice(-2),
+                            ),
+                          }
+                        : null,
+                      scheduledDate: e.target.value
+                        ? (task.scheduledDate ?? today())
+                        : task.scheduledDate,
                     })
                   }
                 >
-                  <option value="calendar">La fecha programada</option>
-                  <option value="completion">Cuando la complete</option>
+                  <option value="">No se repite</option>
+                  <option value="day">Cada día</option>
+                  <option value="week">Cada semana</option>
+                  <option value="month">Cada mes</option>
                 </select>
               </label>
-            </>
-          )}
+              {task.recurrence && (
+                <>
+                  <label>
+                    Intervalo
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={task.recurrence.interval}
+                      onChange={(e) =>
+                        patch({
+                          recurrence: {
+                            ...task.recurrence!,
+                            interval: Number(e.target.value),
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Contar desde
+                    <select
+                      value={task.recurrence.anchor}
+                      onChange={(e) =>
+                        patch({
+                          recurrence: {
+                            ...task.recurrence!,
+                            anchor: e.target.value as "calendar" | "completion",
+                          },
+                        })
+                      }
+                    >
+                      <option value="calendar">La fecha programada</option>
+                      <option value="completion">Cuando la complete</option>
+                    </select>
+                  </label>
+                </>
+              )}
+            </div>
+            {labels.length > 0 && (
+              <fieldset className="labels-field">
+                <legend>Etiquetas</legend>
+                {labels.map((l) => (
+                  <label key={l.id}>
+                    <input
+                      type="checkbox"
+                      checked={task.labelIds.includes(l.id)}
+                      onChange={(e) =>
+                        patch({
+                          labelIds: e.target.checked
+                            ? [...task.labelIds, l.id]
+                            : task.labelIds.filter((id) => id !== l.id),
+                        })
+                      }
+                    />
+                    <Tag size={13} style={{ color: l.data.color }} />
+                    {l.data.name}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            {task.parentId && (
+              <p className="field-note">
+                Subtarea de:{" "}
+                {tasks.find((t) => t.id === task.parentId)?.data.title}{" "}
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => patch({ parentId: null })}
+                >
+                  Convertir en tarea independiente
+                </button>
+              </p>
+            )}
+          </section>
         </div>
-        {labels.length > 0 && (
-          <fieldset className="labels-field">
-            <legend>Etiquetas</legend>
-            {labels.map((l) => (
-              <label key={l.id}>
-                <input
-                  type="checkbox"
-                  checked={task.labelIds.includes(l.id)}
-                  onChange={(e) =>
-                    patch({
-                      labelIds: e.target.checked
-                        ? [...task.labelIds, l.id]
-                        : task.labelIds.filter((id) => id !== l.id),
-                    })
-                  }
-                />
-                <Tag size={13} style={{ color: l.data.color }} />
-                {l.data.name}
-              </label>
-            ))}
-          </fieldset>
-        )}
-        {task.parentId && (
-          <p className="field-note">
-            Subtarea de: {tasks.find((t) => t.id === task.parentId)?.data.title}{" "}
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => patch({ parentId: null })}
-            >
-              Convertir en tarea independiente
-            </button>
-          </p>
-        )}
         {error && (
           <p role="alert" className="form-error">
             {error}
@@ -2358,7 +2461,7 @@ function TaskEditor({
           <button type="button" className="secondary" onClick={onClose}>
             Cancelar
           </button>
-          <button className="primary" disabled={busy}>
+          <button className="primary" disabled={busy || addingSubtask}>
             {busy
               ? "Guardando…"
               : editor.entity
