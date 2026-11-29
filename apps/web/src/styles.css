@@ -2453,27 +2453,98 @@ html:has(.main-shell) {
   pointer-events: none;
 }
 
-.daily-goal {
-  padding: 14px 16px;
-  margin-bottom: 20px;
+.account-menu {
+  position: relative;
+}
+.account-menu .account {
+  min-height: 44px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+}
+.account-menu .account:hover,
+.account-panel button:hover {
+  background: var(--surface-soft);
+}
+.account-menu .account-ring {
+  display: inline-grid;
+  place-items: center;
+  padding: 3px;
+  border-radius: 50%;
+  flex: none;
+}
+.account-ring .avatar {
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+}
+.account-panel {
+  position: absolute;
+  z-index: 10;
+  inset: 100% 0 auto;
+  padding: 6px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+  box-shadow: 0 8px 24px #15102022;
 }
-.daily-goal-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.account-panel p {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 4px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
 }
-.daily-goal p {
-  margin: 6px 0;
+.account-panel p span {
   color: var(--muted);
+  font-size: 0.875rem;
 }
-.daily-goal progress {
+.account-panel button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
   width: 100%;
-  accent-color: var(--accent);
+  padding: 8px 10px;
+  border-radius: 7px;
+  text-align: left;
+}
+.mobile-account {
+  display: none;
+}
+.goal-announcement {
+  position: fixed;
+  z-index: 40;
+  top: 64px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--accent);
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  .mobile-account {
+    display: block;
+    margin-right: auto;
+  }
+  .mobile-account .account {
+    margin: 0;
+    gap: 4px;
+    padding: 3px;
+  }
+  .mobile-account .account-name,
+  .topbar .breadcrumb {
+    display: none;
+  }
+  .mobile-account .account-panel {
+    right: auto;
+    width: min(240px, calc(100vw - 80px));
+  }
 }
 .daily-goal-settings label {
   max-width: 260px;

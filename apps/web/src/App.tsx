@@ -403,6 +403,119 @@ function Auth({
   );
 }
 
+function AccountMenu({
+  name,
+  count,
+  goal,
+  celebrating,
+  onProfile,
+  onSettings,
+}: {
+  name: string;
+  count: number | undefined;
+  goal: number;
+  celebrating: boolean;
+  onProfile: () => void;
+  onSettings: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const reached = count !== undefined && count >= goal;
+  const progress =
+    count === undefined
+      ? "Progreso disponible al sincronizar"
+      : `${count}/${goal} tareas cerradas hoy`;
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target))
+        setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  return (
+    <div
+      ref={root}
+      className="account-menu"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          event.stopPropagation();
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className="account"
+        aria-expanded={open}
+        aria-label={`Menú de ${name}. ${progress}`}
+        title={progress}
+        onClick={() => setOpen(!open)}
+      >
+        <span
+          className={`account-ring ${celebrating ? "daily-goal-celebrate" : ""}`}
+          style={{
+            background: `conic-gradient(var(--accent) ${Math.min((count ?? 0) / goal, 1) * 100}%, var(--line) 0)`,
+          }}
+        >
+          <span className="avatar">{name.slice(0, 1).toUpperCase()}</span>
+        </span>
+        <span className="account-name">
+          <strong>{name}</strong>
+        </span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="account-panel">
+          <p>
+            <strong>Meta diaria</strong>
+            <span>
+              {progress}
+              {reached ? " · ¡Meta cumplida!" : ""}
+            </span>
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onProfile();
+            }}
+          >
+            <Circle size={17} /> Mi perfil
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onSettings();
+            }}
+          >
+            <Settings2 size={17} /> Ajustes de Pulso
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              trigger.current?.focus();
+              void synchronize();
+            }}
+          >
+            <RefreshCw size={17} /> Sincronizar tareas
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const confirmAction = useConfirmation();
   const entities = useLiveQuery(() => db.entities.toArray(), []) ?? [];
@@ -723,8 +836,6 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
     .sort(
       (a, b) => a.data.sortOrder - b.data.sortOrder || a.id.localeCompare(b.id),
     );
-  const todayTasks = tasks.filter((t) => t.data.scheduledDate === todayDate);
-  const finished = todayTasks.filter((t) => t.data.completedAt).length;
   const overdue = visible.filter(
     (t) => t.data.scheduledDate && t.data.scheduledDate < todayDate,
   );
@@ -805,18 +916,20 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           <Logo />
           <span className="personal-badge">PERSONAL</span>
         </div>
-        <button
-          className="account"
-          onClick={() => setProfile(true)}
-          aria-label="Mi perfil"
-        >
-          <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
-          <span>
-            <strong>{user.name}</strong>
-            <small>Mi espacio personal</small>
-          </span>
-          <ChevronDown size={16} />
-        </button>
+        <AccountMenu
+          name={user.name}
+          count={completedToday}
+          goal={dailyGoal}
+          celebrating={celebration}
+          onProfile={() => {
+            setSidebar(false);
+            setProfile(true);
+          }}
+          onSettings={() => {
+            setSidebar(false);
+            setSettings(true);
+          }}
+        />
         <div className="sidebar-search">
           <Search size={17} />
           <input
@@ -948,6 +1061,22 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           >
             <Menu />
           </button>
+          <div className="mobile-account">
+            <AccountMenu
+              name={user.name}
+              count={completedToday}
+              goal={dailyGoal}
+              celebrating={celebration}
+              onProfile={() => {
+                setSidebar(false);
+                setProfile(true);
+              }}
+              onSettings={() => {
+                setSidebar(false);
+                setSettings(true);
+              }}
+            />
+          </div>
           <span className="breadcrumb">
             Mi espacio <span>/</span> <strong>{title}</strong>
           </span>
@@ -1067,35 +1196,6 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
               </span>
               <button onClick={() => setSettings(true)}>Resolver</button>
             </div>
-          )}
-          {view.kind === "today" && (
-            <section
-              className={`daily-goal ${celebration ? "daily-goal-celebrate" : ""}`}
-              aria-label="Meta diaria"
-            >
-              <div className="daily-goal-heading">
-                <strong>Meta diaria</strong>
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => setSettings(true)}
-                >
-                  Cambiar meta
-                </button>
-              </div>
-              <p role="status">
-                {completedToday === undefined
-                  ? "Progreso disponible al sincronizar"
-                  : `${completedToday} de ${dailyGoal} tareas cerradas${completedToday >= dailyGoal ? " · ¡Meta cumplida!" : ""}`}
-              </p>
-              {completedToday !== undefined && (
-                <progress
-                  aria-label="Tareas cerradas hoy"
-                  max={dailyGoal}
-                  value={Math.min(completedToday, dailyGoal)}
-                />
-              )}
-            </section>
           )}
           <div className="workspace-columns">
             <section className="task-area">
@@ -1366,37 +1466,6 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
               )}
             </section>
             <aside className="day-aside">
-              <div className="focus-card">
-                <span className="eyebrow">A TU RITMO</span>
-                <h2>
-                  Un pequeño paso
-                  <br />
-                  también cuenta.
-                </h2>
-                <div className="progress-art">
-                  <div
-                    className="progress-ring"
-                    style={{
-                      background: `conic-gradient(var(--accent) ${todayTasks.length ? (finished / todayTasks.length) * 360 : 0}deg, var(--soft) 0deg)`,
-                    }}
-                  >
-                    <div>
-                      <span>
-                        {finished}
-                        <small> / {todayTasks.length}</small>
-                      </span>
-                      <p>para hoy</p>
-                    </div>
-                  </div>
-                  <span className="sparkle one">✦</span>
-                  <span className="sparkle two">✧</span>
-                </div>
-                <p>
-                  {finished > 0
-                    ? "Cada tarea terminada deja espacio para lo que sigue."
-                    : "Elige una tarea. Dale tu atención. Lo demás puede esperar."}
-                </p>
-              </div>
               <div className="overview">
                 <h3>Tu espacio, en orden</h3>
                 <div>
@@ -1541,6 +1610,11 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             </button>
           </div>
         </Dialog>
+      )}
+      {celebration && (
+        <div className="goal-announcement" role="status">
+          <Sparkles size={17} /> ¡Meta cumplida!
+        </div>
       )}
       {(notice || undo) && (
         <div className="toast" role="status">
