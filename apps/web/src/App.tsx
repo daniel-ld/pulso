@@ -80,6 +80,7 @@ import {
   setThemePreference,
   subscribeTheme,
 } from "./theme";
+import { Avatar, PhotoSettings, Productivity } from "./AccountExtras";
 import { ProfileSecurity } from "./ProfileSecurity";
 import { Integrations, McpConsent } from "./Integrations";
 import { useConfirmation } from "./Confirmation";
@@ -405,6 +406,8 @@ function Auth({
 
 function AccountMenu({
   name,
+  photo,
+  onProductivity,
   count,
   goal,
   celebrating,
@@ -412,6 +415,8 @@ function AccountMenu({
   onSettings,
 }: {
   name: string;
+  photo: string | null;
+  onProductivity: () => void;
   count: number | undefined;
   goal: number;
   celebrating: boolean;
@@ -466,7 +471,7 @@ function AccountMenu({
             background: `conic-gradient(var(--accent) ${Math.min((count ?? 0) / goal, 1) * 100}%, var(--line) 0)`,
           }}
         >
-          <span className="avatar">{name.slice(0, 1).toUpperCase()}</span>
+          <Avatar name={name} photo={photo} />
         </span>
         <span className="account-name">
           <strong>{name}</strong>
@@ -475,13 +480,20 @@ function AccountMenu({
       </button>
       {open && (
         <div className="account-panel">
-          <p>
-            <strong>Meta diaria</strong>
+          <button
+            type="button"
+            className="account-progress"
+            onClick={() => {
+              setOpen(false);
+              onProductivity();
+            }}
+          >
+            <strong>Productividad</strong>
             <span>
               {progress}
               {reached ? " · ¡Meta cumplida!" : ""}
             </span>
-          </p>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -527,6 +539,21 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [sidebar, setSidebar] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [settings, setSettings] = useState(false);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [productivity, setProductivity] = useState(false);
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSection>("general");
+  useEffect(() => {
+    let active = true;
+    void api("/profile/avatar")
+      .then(({ avatar }) => {
+        if (active) setPhoto(avatar);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user.id]);
   const [profile, setProfile] = useState(false);
   const [sync, setSync] = useState<SyncState>({ mode: "online", message: "" });
   const pullStart = useRef<{ x: number; y: number; id: number } | null>(null);
@@ -918,6 +945,11 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         </div>
         <AccountMenu
           name={user.name}
+          photo={photo}
+          onProductivity={() => {
+            setSidebar(false);
+            setProductivity(true);
+          }}
           count={completedToday}
           goal={dailyGoal}
           celebrating={celebration}
@@ -1064,6 +1096,11 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           <div className="mobile-account">
             <AccountMenu
               name={user.name}
+              photo={photo}
+              onProductivity={() => {
+                setSidebar(false);
+                setProductivity(true);
+              }}
               count={completedToday}
               goal={dailyGoal}
               celebrating={celebration}
@@ -1182,7 +1219,14 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
               <span>
                 Hay {rejected.length} cambios que no se pudieron aplicar.
               </span>
-              <button onClick={() => setSettings(true)}>Revisar</button>
+              <button
+                onClick={() => {
+                  setSettingsSection("data");
+                  setSettings(true);
+                }}
+              >
+                Revisar
+              </button>
             </div>
           )}
           {conflicts.length > 0 && (
@@ -1194,7 +1238,14 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
                   : "cambios necesitan"}{" "}
                 tu atención. Ambas versiones están guardadas.
               </span>
-              <button onClick={() => setSettings(true)}>Resolver</button>
+              <button
+                onClick={() => {
+                  setSettingsSection("data");
+                  setSettings(true);
+                }}
+              >
+                Resolver
+              </button>
             </div>
           )}
           <div className="workspace-columns">
@@ -1558,6 +1609,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       )}
       {settings && (
         <Settings
+          initialSection={settingsSection}
           dailyGoal={dailyGoal}
           onDailyGoalChange={(goal) => {
             localStorage.setItem(goalKey, String(goal));
@@ -1567,22 +1619,42 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           trash={entities.filter((e) => !!e.deletedAt)}
           rejected={rejected}
           conflicts={conflicts}
-          onClose={() => setSettings(false)}
+          onClose={() => {
+            setSettings(false);
+            setSettingsSection("general");
+          }}
           onNotice={setNotice}
         />
+      )}
+      {productivity && (
+        <Dialog title="Productividad" onClose={() => setProductivity(false)}>
+          <Productivity
+            goal={dailyGoal}
+            onSettings={() => {
+              setProductivity(false);
+              setSettingsSection("goals");
+              setSettings(true);
+            }}
+            onCompleted={() => {
+              setProductivity(false);
+              navigate({ kind: "all" });
+              setLayout("list");
+              setShowCompleted(true);
+            }}
+          />
+        </Dialog>
       )}
       {profile && (
         <Dialog title="Mi perfil" onClose={() => setProfile(false)}>
           <div className="settings-body">
             <div className="profile-card">
-              <span className="avatar">
-                {user.name.slice(0, 1).toUpperCase()}
-              </span>
+              <Avatar name={user.name} photo={photo} />
               <div>
                 <strong>{user.name}</strong>
                 <p>{user.email}</p>
               </div>
             </div>
+            <PhotoSettings photo={photo} onChange={setPhoto} />
             <ProfileSecurity />
             <button
               type="button"
@@ -2505,7 +2577,18 @@ function CalendarView({
   );
 }
 
+const settingsSections = [
+  ["general", "General"],
+  ["appearance", "Apariencia"],
+  ["goals", "Productividad"],
+  ["notifications", "Notificaciones"],
+  ["data", "Datos y respaldos"],
+  ["integrations", "Integraciones"],
+] as const;
+type SettingsSection = (typeof settingsSections)[number][0];
+
 function Settings({
+  initialSection,
   dailyGoal,
   onDailyGoalChange,
   projects,
@@ -2515,6 +2598,7 @@ function Settings({
   onClose,
   onNotice,
 }: {
+  initialSection: SettingsSection;
   dailyGoal: number;
   onDailyGoalChange: (goal: number) => void;
   projects: Entity<Project>[];
@@ -2525,6 +2609,7 @@ function Settings({
   onNotice: (s: string) => void;
 }) {
   const confirmAction = useConfirmation();
+  const [section, setSection] = useState(initialSection);
   const [goalDraft, setGoalDraft] = useState(String(dailyGoal));
   const theme = useSyncExternalStore(subscribeTheme, getThemePreference);
   const [busy, setBusy] = useState(false);
@@ -2620,272 +2705,303 @@ function Settings({
   }
   return (
     <Dialog title="Ajustes de Pulso" onClose={onClose} wide>
-      <div className="settings-body">
-        <form
-          className="daily-goal-settings"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const goal = Number(goalDraft);
-            if (!Number.isInteger(goal) || goal < 1 || goal > 999) return;
-            onDailyGoalChange(goal);
-            onNotice("Meta diaria guardada");
-          }}
-        >
-          <h3>Meta diaria</h3>
-          <label>
-            Tareas que quieres cerrar al día
-            <input
-              type="number"
-              min="1"
-              max="999"
-              step="1"
-              required
-              value={goalDraft}
-              onChange={(event) => setGoalDraft(event.target.value)}
-            />
-          </label>
-          <button type="submit" className="secondary">
-            Guardar meta
-          </button>
-          <p>La meta se guarda en este dispositivo.</p>
-        </form>
-        <fieldset className="theme-picker">
-          <legend>Apariencia</legend>
-          <p>Elige cómo se ve Pulso en este dispositivo.</p>
-          <div className="theme-options">
-            {(
-              [
-                ["light", "Claro", Sun],
-                ["dark", "Oscuro", Moon],
-                ["system", "Sistema", Monitor],
-              ] as const
-            ).map(([value, label, Icon]) => (
-              <label className="theme-option" key={value}>
-                <input
-                  type="radio"
-                  name="theme"
-                  value={value}
-                  checked={theme === value}
-                  onChange={() => setThemePreference(value)}
-                />
-                <Icon size={20} aria-hidden="true" />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
-          <small>
-            Sistema sigue automáticamente la apariencia de tu dispositivo.
-          </small>
-        </fieldset>
-        <Integrations />
-        <h3>Datos y respaldos</h3>
-        <p>
-          La sincronización mantiene tus dispositivos al día. Un respaldo te
-          permite recuperar versiones anteriores. Guarda una copia fuera de este
-          servidor.
-        </p>
-        <div className="settings-actions">
-          <button
-            className="secondary"
-            onClick={() => {
-              void download();
-            }}
-          >
-            <Download size={17} /> Exportar respaldo
-          </button>
-          <label className="secondary file-button">
-            <Upload size={17} />
-            {busy ? "Restaurando…" : "Restaurar respaldo"}
-            <input
-              type="file"
-              accept=".json,application/json"
-              disabled={busy}
-              onChange={(e) => {
-                void upload(e.target.files?.[0]);
-                e.target.value = "";
+      <div className="settings-layout">
+        <nav aria-label="Secciones de Ajustes" className="settings-nav">
+          {settingsSections.map(([id, title]) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={section === id ? "true" : undefined}
+              onClick={() => setSection(id)}
+            >
+              {title}
+            </button>
+          ))}
+        </nav>
+        <div className="settings-body">
+          <section hidden={section !== "goals"}>
+            <form
+              className="daily-goal-settings"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const goal = Number(goalDraft);
+                if (!Number.isInteger(goal) || goal < 1 || goal > 999) return;
+                onDailyGoalChange(goal);
+                onNotice("Meta diaria guardada");
               }}
-            />
-          </label>
-        </div>
-        <h3>Recordatorios</h3>
-        <p>
-          Recibe avisos de las tareas con recordatorio en este dispositivo.
-          Requiere permisos del navegador y claves Web Push configuradas en el
-          servidor.
-        </p>
-        <button
-          className="secondary"
-          onClick={() => {
-            void togglePush();
-          }}
-        >
-          <Bell size={17} />{" "}
-          {pushEnabled ? "Desactivar avisos aquí" : "Activar avisos aquí"}
-        </button>
-        <h3>Actualizar Pulso</h3>
-        <p>
-          Si ves una versión anterior, actualiza la aplicación sin borrar tus
-          tareas, cambios pendientes ni sesión. Abrir Pulso requiere conexión.
-        </p>
-        <a className="secondary" href="/refresh">
-          Actualizar aplicación
-        </a>
-        <h3>Instala Pulso</h3>
-        <p>
-          En Safari para Mac: Archivo → Añadir al Dock. En iPhone: Compartir →
-          Añadir a pantalla de inicio. En Chrome o Android usa la opción
-          Instalar aplicación del navegador.
-        </p>
-        {projects.some((p) => p.data.archived) && (
-          <>
-            <h3>Proyectos archivados</h3>
-            {projects
-              .filter((p) => p.data.archived)
-              .map((p) => (
-                <div className="archive-item" key={p.id}>
-                  <span>{p.data.name}</span>
-                  <button
-                    className="text-button"
-                    onClick={() => {
-                      void mutate("project", p.id, { archived: false });
-                    }}
-                  >
-                    Recuperar
-                  </button>
-                </div>
-              ))}
-          </>
-        )}
-        {rejected.length > 0 && (
-          <>
-            <h3>Cambios que necesitan revisión</h3>
-            {rejected.map((op) => (
-              <div className="conflict" key={op.id}>
-                <strong>
-                  {String(
-                    op.patch.title ??
-                      op.base.title ??
-                      op.base.name ??
-                      "Cambio pendiente",
-                  )}
-                </strong>
-                <p>{op.rejected}</p>
+            >
+              <h3>Meta diaria</h3>
+              <label>
+                Tareas que quieres cerrar al día
+                <input
+                  type="number"
+                  min="1"
+                  max="999"
+                  step="1"
+                  required
+                  value={goalDraft}
+                  onChange={(event) => setGoalDraft(event.target.value)}
+                />
+              </label>
+              <button type="submit" className="secondary">
+                Guardar meta
+              </button>
+              <p>La meta se guarda en este dispositivo.</p>
+            </form>
+          </section>
+          <section hidden={section !== "appearance"}>
+            <fieldset className="theme-picker">
+              <legend>Apariencia</legend>
+              <p>Elige cómo se ve Pulso en este dispositivo.</p>
+              <div className="theme-options">
+                {(
+                  [
+                    ["light", "Claro", Sun],
+                    ["dark", "Oscuro", Moon],
+                    ["system", "Sistema", Monitor],
+                  ] as const
+                ).map(([value, label, Icon]) => (
+                  <label className="theme-option" key={value}>
+                    <input
+                      type="radio"
+                      name="theme"
+                      value={value}
+                      checked={theme === value}
+                      onChange={() => setThemePreference(value)}
+                    />
+                    <Icon size={20} aria-hidden="true" />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+              <small>
+                Sistema sigue automáticamente la apariencia de tu dispositivo.
+              </small>
+            </fieldset>
+          </section>
+          <section hidden={section !== "integrations"}>
+            <Integrations />
+          </section>
+          <section hidden={section !== "data"}>
+            <h3>Datos y respaldos</h3>
+            <p>
+              La sincronización mantiene tus dispositivos al día. Un respaldo te
+              permite recuperar versiones anteriores. Guarda una copia fuera de
+              este servidor.
+            </p>
+            <div className="settings-actions">
+              <button
+                className="secondary"
+                onClick={() => {
+                  void download();
+                }}
+              >
+                <Download size={17} /> Exportar respaldo
+              </button>
+              <label className="secondary file-button">
+                <Upload size={17} />
+                {busy ? "Restaurando…" : "Restaurar respaldo"}
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  disabled={busy}
+                  onChange={(e) => {
+                    void upload(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
+          </section>
+          <section hidden={section !== "notifications"}>
+            <h3>Notificaciones push</h3>
+            <h4>Recordatorios de tareas</h4>
+            <p>
+              Recibe avisos de las tareas con recordatorio en este dispositivo.
+              Requiere permisos del navegador y claves Web Push configuradas en
+              el servidor.
+            </p>
+            <button
+              className="secondary"
+              onClick={() => {
+                void togglePush();
+              }}
+            >
+              <Bell size={17} />{" "}
+              {pushEnabled ? "Desactivar avisos aquí" : "Activar avisos aquí"}
+            </button>
+          </section>
+          <section hidden={section !== "general"}>
+            <h3>Actualizar Pulso</h3>
+            <p>
+              Si ves una versión anterior, actualiza la aplicación sin borrar
+              tus tareas, cambios pendientes ni sesión. Abrir Pulso requiere
+              conexión.
+            </p>
+            <a className="secondary" href="/refresh">
+              Actualizar aplicación
+            </a>
+            <h3>Instala Pulso</h3>
+            <p>
+              En Safari para Mac: Archivo → Añadir al Dock. En iPhone: Compartir
+              → Añadir a pantalla de inicio. En Chrome o Android usa la opción
+              Instalar aplicación del navegador.
+            </p>
+          </section>
+          <section hidden={section !== "data"}>
+            {projects.some((p) => p.data.archived) && (
+              <>
+                <h3>Proyectos archivados</h3>
+                {projects
+                  .filter((p) => p.data.archived)
+                  .map((p) => (
+                    <div className="archive-item" key={p.id}>
+                      <span>{p.data.name}</span>
+                      <button
+                        className="text-button"
+                        onClick={() => {
+                          void mutate("project", p.id, { archived: false });
+                        }}
+                      >
+                        Recuperar
+                      </button>
+                    </div>
+                  ))}
+              </>
+            )}
+            {rejected.length > 0 && (
+              <>
+                <h3>Cambios que necesitan revisión</h3>
+                {rejected.map((op) => (
+                  <div className="conflict" key={op.id}>
+                    <strong>
+                      {String(
+                        op.patch.title ??
+                          op.base.title ??
+                          op.base.name ??
+                          "Cambio pendiente",
+                      )}
+                    </strong>
+                    <p>{op.rejected}</p>
+                    <p>
+                      Puedes descartar este cambio, corregir la tarea y volver a
+                      guardarla. La alternativa local se conserva en tu
+                      respaldo.
+                    </p>
+                    <button
+                      className="secondary"
+                      onClick={async () => {
+                        if (
+                          await confirmAction({
+                            title: "¿Recuperar la versión del servidor?",
+                            description:
+                              "Se descartarán los cambios pendientes de este registro. Tu alternativa local seguirá disponible en el respaldo.",
+                            confirmLabel: "Recuperar versión",
+                            icon: "restore",
+                          })
+                        )
+                          void discardRejected(op.entityId).catch((e) =>
+                            onNotice(e.message),
+                          );
+                      }}
+                    >
+                      Recuperar versión del servidor
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
+            {trash.length > 0 && (
+              <>
+                <h3>Papelera</h3>
                 <p>
-                  Puedes descartar este cambio, corregir la tarea y volver a
-                  guardarla. La alternativa local se conserva en tu respaldo.
+                  Recupera primero los proyectos y las tareas padre si también
+                  fueron eliminados.
                 </p>
-                <button
-                  className="secondary"
-                  onClick={async () => {
-                    if (
-                      await confirmAction({
-                        title: "¿Recuperar la versión del servidor?",
-                        description:
-                          "Se descartarán los cambios pendientes de este registro. Tu alternativa local seguirá disponible en el respaldo.",
-                        confirmLabel: "Recuperar versión",
-                        icon: "restore",
-                      })
-                    )
-                      void discardRejected(op.entityId).catch((e) =>
-                        onNotice(e.message),
-                      );
-                  }}
-                >
-                  Recuperar versión del servidor
-                </button>
-              </div>
-            ))}
-          </>
-        )}
-        {trash.length > 0 && (
-          <>
-            <h3>Papelera</h3>
-            <p>
-              Recupera primero los proyectos y las tareas padre si también
-              fueron eliminados.
-            </p>
-            {trash.map((e) => (
-              <div className="archive-item" key={e.id}>
-                <span>
-                  {String((e.data as any).title ?? (e.data as any).name)}
-                </span>
-                <button
-                  className="text-button"
-                  onClick={() => {
-                    void mutate(e.type, e.id, {}, "restore").catch((error) =>
-                      onNotice(error.message),
-                    );
-                  }}
-                >
-                  Recuperar
-                </button>
-              </div>
-            ))}
-          </>
-        )}
-        {conflicts.length > 0 && (
-          <>
-            <h3>Resolver cambios simultáneos</h3>
-            <p>
-              Elige qué versión conservar. Pulso guarda también las alternativas
-              en el respaldo local.
-            </p>
-            {conflicts.map((op) => (
-              <div className="conflict" key={op.id}>
-                <strong>
-                  {String(
-                    op.patch.title ??
-                      op.base.title ??
-                      op.base.name ??
-                      "Registro modificado",
-                  )}
-                </strong>
-                <p>Campos: {op.conflict!.fields.join(", ")}</p>
-                <pre>
-                  {JSON.stringify(
-                    {
-                      servidor: op.conflict!.server.data,
-                      misCambios: op.patch,
-                    },
-                    null,
-                    2,
-                  )}
-                </pre>
-                <div className="settings-actions">
-                  <button
-                    className="secondary"
-                    onClick={() => {
-                      void resolveConflict(op.id, "server").catch((e) =>
-                        onNotice(e.message),
-                      );
-                    }}
-                  >
-                    Conservar servidor
-                  </button>
-                  <button
-                    className="primary"
-                    disabled={!!op.conflict!.server.deletedAt}
-                    onClick={() => {
-                      void resolveConflict(op.id, "local").catch((e) =>
-                        onNotice(e.message),
-                      );
-                    }}
-                  >
-                    Conservar mis cambios
-                  </button>
-                </div>
-                {op.conflict!.server.deletedAt && (
-                  <small>
-                    El registro fue eliminado en otro dispositivo. La
-                    alternativa local permanece en tu respaldo.
-                  </small>
-                )}
-              </div>
-            ))}
-          </>
-        )}
-        <div className="settings-logout">
-          <span>Pulso · Versión 0.1.0</span>
+                {trash.map((e) => (
+                  <div className="archive-item" key={e.id}>
+                    <span>
+                      {String((e.data as any).title ?? (e.data as any).name)}
+                    </span>
+                    <button
+                      className="text-button"
+                      onClick={() => {
+                        void mutate(e.type, e.id, {}, "restore").catch(
+                          (error) => onNotice(error.message),
+                        );
+                      }}
+                    >
+                      Recuperar
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
+            {conflicts.length > 0 && (
+              <>
+                <h3>Resolver cambios simultáneos</h3>
+                <p>
+                  Elige qué versión conservar. Pulso guarda también las
+                  alternativas en el respaldo local.
+                </p>
+                {conflicts.map((op) => (
+                  <div className="conflict" key={op.id}>
+                    <strong>
+                      {String(
+                        op.patch.title ??
+                          op.base.title ??
+                          op.base.name ??
+                          "Registro modificado",
+                      )}
+                    </strong>
+                    <p>Campos: {op.conflict!.fields.join(", ")}</p>
+                    <pre>
+                      {JSON.stringify(
+                        {
+                          servidor: op.conflict!.server.data,
+                          misCambios: op.patch,
+                        },
+                        null,
+                        2,
+                      )}
+                    </pre>
+                    <div className="settings-actions">
+                      <button
+                        className="secondary"
+                        onClick={() => {
+                          void resolveConflict(op.id, "server").catch((e) =>
+                            onNotice(e.message),
+                          );
+                        }}
+                      >
+                        Conservar servidor
+                      </button>
+                      <button
+                        className="primary"
+                        disabled={!!op.conflict!.server.deletedAt}
+                        onClick={() => {
+                          void resolveConflict(op.id, "local").catch((e) =>
+                            onNotice(e.message),
+                          );
+                        }}
+                      >
+                        Conservar mis cambios
+                      </button>
+                    </div>
+                    {op.conflict!.server.deletedAt && (
+                      <small>
+                        El registro fue eliminado en otro dispositivo. La
+                        alternativa local permanece en tu respaldo.
+                      </small>
+                    )}
+                  </div>
+                ))}
+              </>
+            )}
+          </section>
+          <div className="settings-logout">
+            <span>Pulso · Versión 0.1.0</span>
+          </div>
         </div>
       </div>
     </Dialog>

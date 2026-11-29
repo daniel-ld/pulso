@@ -518,6 +518,52 @@ export async function createApp(
       c.release();
     }
   });
+  app.get("/api/profile/avatar", async (req) => {
+    const { rows } = await pool.query("SELECT avatar FROM users WHERE id=$1", [
+      req.user!.id,
+    ]);
+    return rows[0];
+  });
+  app.post("/api/profile/avatar", { bodyLimit: 180_000 }, async (req) => {
+    const { avatar } = z
+      .object({
+        avatar: z
+          .string()
+          .max(170_000)
+          .regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/)
+          .nullable(),
+      })
+      .parse(req.body);
+    await pool.query("UPDATE users SET avatar=$2 WHERE id=$1", [
+      req.user!.id,
+      avatar,
+    ]);
+    return { avatar };
+  });
+  app.get("/api/activity/history", async (req) => {
+    const { zone } = z
+      .object({
+        zone: z
+          .string()
+          .max(100)
+          .refine((value) => {
+            try {
+              new Intl.DateTimeFormat("en", { timeZone: value });
+              return true;
+            } catch {
+              return false;
+            }
+          }),
+      })
+      .parse(req.query);
+    const { rows } = await pool.query(
+      `SELECT to_char(completed_at AT TIME ZONE $2, 'YYYY-MM-DD') AS day, count(*)::int AS count
+       FROM completions WHERE owner_id=$1 AND completed_at >= now()-interval '60 days'
+       GROUP BY 1 ORDER BY 1`,
+      [req.user!.id, zone],
+    );
+    return { days: rows };
+  });
   app.get("/api/activity/daily", async (req) => {
     const { start, end } = z
       .object({ start: z.iso.datetime(), end: z.iso.datetime() })

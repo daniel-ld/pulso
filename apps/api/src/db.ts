@@ -72,6 +72,9 @@ export async function migrate() {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step bigint;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_secret text;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_expires_at timestamptz;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar text;
+      CREATE INDEX IF NOT EXISTS completions_owner_date ON completions(owner_id, completed_at);
+      INSERT INTO schema_migrations(version) VALUES (5) ON CONFLICT DO NOTHING;
       INSERT INTO schema_migrations(version) VALUES (4) ON CONFLICT DO NOTHING;
       INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING;
     `);

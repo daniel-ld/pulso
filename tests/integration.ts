@@ -1183,6 +1183,21 @@ test("recupera authorize atrapado por una PWA antigua y conserva el callback de 
   );
 });
 
+test("historial de productividad agrupa cierres por día local y requiere sesión", async () => {
+  const url = "/api/activity/history?zone=America%2FMexico_City";
+  assert.equal((await app.inject({ url })).statusCode, 401);
+  const response = await app.inject({ url, headers: headers() });
+  assert.equal(response.statusCode, 200, response.body);
+  assert.ok(
+    response
+      .json()
+      .days.some(
+        ({ day, count }: { day: string; count: number }) =>
+          day === today("America/Mexico_City") && count > 0,
+      ),
+  );
+});
+
 test("la seguridad de perfil exige contraseña, protege el acceso con TOTP y recupera una sola vez", async () => {
   const { Secret, TOTP } = await import("otpauth");
   const email = "prueba@example.test";
