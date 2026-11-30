@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import { pool } from "./db.js";
+import { HttpError } from "./operations.js";
 const subscriptionSchema = z.object({
   endpoint: z
     .url()
@@ -33,9 +34,19 @@ const subscriptionSchema = z.object({
       .max(128),
   }),
 });
+function vapidDetails() {
+  const {
+    VAPID_PUBLIC_KEY: publicKey,
+    VAPID_PRIVATE_KEY: privateKey,
+    VAPID_SUBJECT: subject,
+  } = process.env;
+  return publicKey && privateKey && subject
+    ? { publicKey, privateKey, subject }
+    : null;
+}
 export function registerNotifications(app: FastifyInstance) {
   app.get("/api/notifications/key", async () => ({
-    publicKey: process.env.VAPID_PUBLIC_KEY ?? null,
+    publicKey: vapidDetails()?.publicKey ?? null,
   }));
   app.post("/api/notifications/subscribe", async (req) => {
     const subscription = subscriptionSchema.parse(req.body);
@@ -46,6 +57,56 @@ export function registerNotifications(app: FastifyInstance) {
     );
     return { ok: true };
   });
+  app.post(
+    "/api/notifications/test",
+    {
+      config: { rateLimit: { max: 5, timeWindow: "1 minute" } },
+    },
+    async (req) => {
+      const { endpoint } = z
+        .object({ endpoint: z.string().min(1).max(4096) })
+        .parse(req.body);
+      const id = createHash("sha256").update(endpoint).digest("hex");
+      const { rows } = await pool.query(
+        "SELECT subscription FROM push_subscriptions WHERE owner_id=$1 AND id=$2",
+        [req.user!.id, id],
+      );
+      if (!rows[0])
+        throw new HttpError(
+          404,
+          "Activa los avisos en este dispositivo antes de probarlos.",
+        );
+      const vapid = vapidDetails();
+      if (!vapid)
+        throw new HttpError(
+          503,
+          "El servidor necesita las tres variables VAPID para enviar avisos.",
+        );
+      try {
+        await webpush.sendNotification(
+          subscriptionSchema.parse(rows[0].subscription),
+          JSON.stringify({
+            title: "Pulso · Un pendiente para ti",
+            body: "Este es un recordatorio de prueba.",
+            taskId: "pulso-test",
+          }),
+          { vapidDetails: vapid, TTL: 60, timeout: 8000, urgency: "high" },
+        );
+      } catch (error) {
+        const status = (error as { statusCode?: number }).statusCode;
+        if (status === 404 || status === 410)
+          throw new HttpError(
+            410,
+            "La suscripción venció. Desactiva y vuelve a activar los avisos.",
+          );
+        throw new HttpError(
+          502,
+          "El servicio push no aceptó la prueba. Revisa la configuración VAPID.",
+        );
+      }
+      return { ok: true };
+    },
+  );
   app.post("/api/notifications/unsubscribe", async (req) => {
     const { endpoint } = z
       .object({ endpoint: z.string().max(4096) })
@@ -58,17 +119,8 @@ export function registerNotifications(app: FastifyInstance) {
   });
 }
 export function startReminders(app: FastifyInstance) {
-  if (
-    !process.env.VAPID_PUBLIC_KEY ||
-    !process.env.VAPID_PRIVATE_KEY ||
-    !process.env.VAPID_SUBJECT
-  )
-    return () => {};
-  webpush.setVapidDetails(
-    process.env.VAPID_SUBJECT,
-    process.env.VAPID_PUBLIC_KEY,
-    process.env.VAPID_PRIVATE_KEY,
-  );
+  const vapid = vapidDetails();
+  if (!vapid) return () => {};
   let running = false;
   const timer = setInterval(async () => {
     if (running) return;
@@ -104,7 +156,7 @@ export function startReminders(app: FastifyInstance) {
               body: row.data.title,
               taskId: row.task_id,
             }),
-            { TTL: 3600, timeout: 10000 },
+            { vapidDetails: vapid, TTL: 3600, timeout: 10000 },
           );
           await c.query(
             "INSERT INTO reminder_deliveries(task_id,reminder_at,subscription_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",

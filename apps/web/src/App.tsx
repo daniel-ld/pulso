@@ -2613,6 +2613,33 @@ function Settings({
   const [goalDraft, setGoalDraft] = useState(String(dailyGoal));
   const theme = useSyncExternalStore(subscribeTheme, getThemePreference);
   const [busy, setBusy] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState("");
+  async function sendPushTest(subscription: PushSubscription) {
+    await api("/notifications/test", { endpoint: subscription.endpoint });
+    setPushFeedback(
+      "Prueba aceptada por el servicio push. Si no aparece, revisa los permisos de notificación del sistema y el modo No molestar.",
+    );
+  }
+  async function testPush() {
+    setPushBusy(true);
+    setPushFeedback("");
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = await registration?.pushManager.getSubscription();
+      if (!subscription) {
+        setPushEnabled(false);
+        throw new Error(
+          "Activa los avisos en este dispositivo antes de probarlos.",
+        );
+      }
+      await sendPushTest(subscription);
+    } catch (error) {
+      setPushFeedback((error as Error).message);
+    } finally {
+      setPushBusy(false);
+    }
+  }
   const [pushEnabled, setPushEnabled] = useState(false);
   useEffect(() => {
     if ("serviceWorker" in navigator && "PushManager" in window)
@@ -2622,6 +2649,8 @@ function Settings({
         .then((s) => setPushEnabled(!!s));
   }, []);
   async function togglePush() {
+    setPushBusy(true);
+    setPushFeedback("");
     try {
       if (!("serviceWorker" in navigator) || !("PushManager" in window))
         throw new Error(
@@ -2635,7 +2664,7 @@ function Settings({
         });
         await existing.unsubscribe();
         setPushEnabled(false);
-        onNotice("Avisos desactivados en este dispositivo");
+        setPushFeedback("Avisos desactivados en este dispositivo.");
         return;
       }
       const { publicKey } = await api("/notifications/key");
@@ -2660,9 +2689,11 @@ function Settings({
         throw error;
       }
       setPushEnabled(true);
-      onNotice("Recordatorios activados en este dispositivo");
+      await sendPushTest(subscription);
     } catch (e) {
-      onNotice((e as Error).message);
+      setPushFeedback((e as Error).message);
+    } finally {
+      setPushBusy(false);
     }
   }
   async function download() {
@@ -2821,15 +2852,30 @@ function Settings({
               Requiere permisos del navegador y claves Web Push configuradas en
               el servidor.
             </p>
-            <button
-              className="secondary"
-              onClick={() => {
-                void togglePush();
-              }}
-            >
-              <Bell size={17} />{" "}
-              {pushEnabled ? "Desactivar avisos aquí" : "Activar avisos aquí"}
-            </button>
+            <div className="settings-actions">
+              <button
+                type="button"
+                className="secondary"
+                disabled={pushBusy}
+                onClick={() => void togglePush()}
+              >
+                <Bell size={17} />{" "}
+                {pushEnabled ? "Desactivar avisos aquí" : "Activar avisos aquí"}
+              </button>
+              {pushEnabled && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={pushBusy}
+                  onClick={() => void testPush()}
+                >
+                  Enviar notificación de prueba
+                </button>
+              )}
+            </div>
+            <p role="status">
+              {pushBusy ? "Comprobando avisos…" : pushFeedback}
+            </p>
           </section>
           <section hidden={section !== "general"}>
             <h3>Actualizar Pulso</h3>
