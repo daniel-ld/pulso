@@ -412,7 +412,6 @@ function AccountMenu({
   onProductivity,
   count,
   goal,
-  celebrating,
   onProfile,
   onSettings,
 }: {
@@ -421,7 +420,6 @@ function AccountMenu({
   onProductivity: () => void;
   count: number | undefined;
   goal: number;
-  celebrating: boolean;
   onProfile: () => void;
   onSettings: () => void;
 }) {
@@ -467,9 +465,7 @@ function AccountMenu({
         title={progress}
         onClick={() => setOpen(!open)}
       >
-        <span
-          className={`account-ring ${celebrating ? "daily-goal-celebrate" : ""}`}
-        >
+        <span className="account-ring">
           <svg
             className="account-ring-track"
             viewBox="0 0 38 38"
@@ -965,7 +961,6 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           }}
           count={completedToday}
           goal={dailyGoal}
-          celebrating={celebration}
           onProfile={() => {
             setSidebar(false);
             setProfile(true);
@@ -1116,7 +1111,6 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
               }}
               count={completedToday}
               goal={dailyGoal}
-              celebrating={celebration}
               onProfile={() => {
                 setSidebar(false);
                 setProfile(true);
@@ -1662,7 +1656,8 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       )}
       {celebration && (
         <div className="goal-announcement" role="status">
-          <Sparkles size={17} /> ¡Meta cumplida!
+          <Sparkles className="completion-mark" size={17} aria-hidden="true" />{" "}
+          ¡Meta cumplida!
         </div>
       )}
       {(notice || undo) && (
@@ -1961,27 +1956,32 @@ function Dialog({
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
-    const close = () => dismissDialog(ref.current, onClose);
     return () => {
       if (dialog.open) dialog.close();
     };
   }, []);
+  const closeModal = () => dismissDialog(ref.current, onClose);
   return (
     <dialog
       className={`dialog ${wide ? "wide" : ""} ${className}`}
       ref={ref}
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        closeModal();
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) close();
+        if (e.target === e.currentTarget) closeModal();
       }}
     >
       <div className="dialog-inner">
         <header>
           <h2>{title}</h2>
-          <button className="icon-button" onClick={close} aria-label="Cerrar">
+          <button
+            className="icon-button"
+            onClick={closeModal}
+            type="button"
+            aria-label="Cerrar"
+          >
             <X size={20} />
           </button>
         </header>

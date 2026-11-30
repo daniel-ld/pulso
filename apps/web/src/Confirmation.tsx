@@ -132,10 +132,7 @@ function ConfirmationDialog({
   function finish(confirmed: boolean) {
     if (decided.current) return;
     decided.current = true;
-    dismissDialog(dialogRef.current, () => {
-      dialogRef.current?.close();
-      onDecision(confirmed);
-    });
+    dismissDialog(dialogRef.current, () => onDecision(confirmed));
   }
   return (
     <dialog
