@@ -188,6 +188,36 @@ export async function applyOperation(
     owner,
     entity,
   ]);
+  const previousTask = current?.type === "task" ? (current.data as Task) : null;
+  const nextTask = entity.type === "task" ? (entity.data as Task) : null;
+  let pushTitle: string | undefined;
+  let pushBody: string | undefined;
+  if (previousTask && nextTask) {
+    if (
+      (op.action === "complete" && previousTask.completedAt) ||
+      op.action === "undoComplete" ||
+      (op.action === "put" && previousTask.completedAt && !nextTask.completedAt)
+    )
+      pushTitle = "Tarea reabierta";
+    else if (op.action === "complete") pushTitle = "Tarea completada";
+    if (pushTitle) pushBody = nextTask.title;
+  }
+  if (
+    op.type === "project" &&
+    op.action === "put" &&
+    current &&
+    !(current.data as { archived?: boolean }).archived &&
+    data.archived === true
+  ) {
+    pushTitle = "Proyecto archivado";
+    pushBody = String(data.name);
+  }
+  if (pushTitle && pushBody)
+    await c.query(
+      `INSERT INTO push_events(id,subscription_id,owner_id,title,body)
+       SELECT $1,id,owner_id,$3,$4 FROM push_subscriptions WHERE owner_id=$2`,
+      [op.id, owner, "Pulso · " + pushTitle, pushBody],
+    );
   const result = { operationId: op.id, status: "ok", entity };
   await remember(c, owner, op.id, result);
   return result;

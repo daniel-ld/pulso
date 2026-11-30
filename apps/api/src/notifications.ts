@@ -176,6 +176,42 @@ export function startReminders(app: FastifyInstance) {
             );
         }
       }
+      await c.query(
+        "DELETE FROM push_events WHERE created_at < now()-interval '1 hour'",
+      );
+      const events = await c.query(
+        `SELECT e.*, s.subscription FROM push_events e
+         JOIN push_subscriptions s ON s.id=e.subscription_id AND s.owner_id=e.owner_id
+         ORDER BY e.created_at LIMIT 20`,
+      );
+      for (const event of events.rows) {
+        try {
+          await webpush.sendNotification(
+            event.subscription,
+            JSON.stringify({
+              title: event.title,
+              body: event.body,
+              taskId: event.id,
+            }),
+            { vapidDetails: vapid, TTL: 3600, timeout: 8000 },
+          );
+          await c.query(
+            "DELETE FROM push_events WHERE id=$1 AND subscription_id=$2",
+            [event.id, event.subscription_id],
+          );
+        } catch (error) {
+          if (
+            [404, 410].includes(
+              (error as { statusCode?: number }).statusCode ?? 0,
+            )
+          )
+            await c.query("DELETE FROM push_subscriptions WHERE id=$1", [
+              event.subscription_id,
+            ]);
+          else
+            app.log.warn({ eventId: event.id }, "Se reintentará el aviso push");
+        }
+      }
       await c.query("COMMIT");
     } catch {
       await c.query("ROLLBACK");

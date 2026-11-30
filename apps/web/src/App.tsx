@@ -2876,6 +2876,39 @@ function Settings({
             <p role="status">
               {pushBusy ? "Comprobando avisos…" : pushFeedback}
             </p>
+            <h4>Notificaciones de proyectos</h4>
+            <p>
+              Los avisos disponibles vienen activos por defecto al habilitar Web
+              Push en el dispositivo.
+            </p>
+            <ul>
+              <li>Tareas completadas</li>
+              <li>Tareas reabiertas</li>
+              <li>Proyectos archivados</li>
+            </ul>
+            <details>
+              <summary>Avisos aún no disponibles</summary>
+              <p>
+                <strong>Proyectos:</strong> comentarios, asignaciones,
+                invitaciones y cambios de colaboradores.
+              </p>
+              <p>
+                <strong>Equipos:</strong> invitaciones, bajas, eliminación y
+                descubrimiento de equipos.
+              </p>
+              <p>
+                <strong>Correo:</strong> resumen diario, novedades, consejos,
+                alertas de inicio de sesión y acceso experimental.
+              </p>
+            </details>
+            <h4>Celebración de objetivos</h4>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => setSection("goals")}
+            >
+              Abrir configuración de productividad
+            </button>
           </section>
           <section hidden={section !== "general"}>
             <h3>Actualizar Pulso</h3>
