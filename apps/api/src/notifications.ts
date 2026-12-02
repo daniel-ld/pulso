@@ -1,3 +1,4 @@
+import { pushCategories } from "@pulso/shared";
 import * as webpush from "web-push";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -45,6 +46,29 @@ function vapidDetails() {
     : null;
 }
 export function registerNotifications(app: FastifyInstance) {
+  app.get("/api/notifications/preferences", async (req) => {
+    const { rows } = await pool.query(
+      "SELECT push_preferences FROM users WHERE id=$1",
+      [req.user!.id],
+    );
+    return { preferences: rows[0].push_preferences };
+  });
+  app.post("/api/notifications/preferences", async (req) => {
+    const { category, enabled } = z
+      .object({ category: z.enum(pushCategories), enabled: z.boolean() })
+      .parse(req.body);
+    const { rows } = await pool.query(
+      `WITH updated AS (
+        UPDATE users SET push_preferences=push_preferences || jsonb_build_object($2::text,$3::boolean)
+        WHERE id=$1 RETURNING id,push_preferences
+      ), removed AS (
+        DELETE FROM push_events WHERE owner_id IN (SELECT id FROM updated)
+        AND category=$2 AND NOT $3::boolean
+      ) SELECT push_preferences FROM updated`,
+      [req.user!.id, category, enabled],
+    );
+    return { preferences: rows[0].push_preferences };
+  });
   app.get("/api/notifications/key", async () => ({
     publicKey: vapidDetails()?.publicKey ?? null,
   }));
@@ -124,8 +148,9 @@ async function queueDailySummary(client: import("pg").PoolClient) {
        SELECT now() AT TIME ZONE 'America/Mexico_City' AS local_now
      ), claimed AS (
        INSERT INTO daily_push_summaries(owner_id, subscription_id, day)
-       SELECT s.owner_id, s.id, local_now::date FROM push_subscriptions s CROSS JOIN clock
+       SELECT s.owner_id, s.id, local_now::date FROM push_subscriptions s JOIN users u ON u.id=s.owner_id CROSS JOIN clock
        WHERE local_now::time >= time '08:00' AND local_now::time < time '12:00'
+         AND u.push_preferences @> '{"daily":true}'
        ON CONFLICT DO NOTHING RETURNING owner_id, subscription_id, day
      ), totals AS (
        SELECT owners.owner_id, owners.day,
@@ -141,13 +166,15 @@ async function queueDailySummary(client: import("pg").PoolClient) {
              AND (p.deleted_at IS NOT NULL OR p.data->>'archived'='true'))
        GROUP BY owners.owner_id, owners.day
      )
-     INSERT INTO push_events(id, subscription_id, owner_id, title, body)
+     INSERT INTO push_events(id, subscription_id, owner_id, title, body, category)
      SELECT $1, c.subscription_id, c.owner_id, 'Pulso · Resumen de hoy',
-       format('Para hoy: %s · Vencidas: %s', t.planned, t.overdue)
+       format('Para hoy: %s · Vencidas: %s', t.planned, t.overdue), 'daily'
      FROM claimed c JOIN totals t USING (owner_id, day)`,
     [randomUUID()],
   );
-  await client.query("DELETE FROM daily_push_summaries WHERE day < current_date - 7");
+  await client.query(
+    "DELETE FROM daily_push_summaries WHERE day < current_date - 7",
+  );
 }
 
 export function startReminders(app: FastifyInstance) {
@@ -175,6 +202,7 @@ export function startReminders(app: FastifyInstance) {
       const { rows } =
         await c.query(`SELECT e.id AS task_id,e.data,s.id AS subscription_id,s.subscription FROM entities e
         JOIN push_subscriptions s ON s.owner_id=e.owner_id
+        JOIN users u ON u.id=e.owner_id AND u.push_preferences @> '{"reminder":true}'
         LEFT JOIN reminder_deliveries d ON d.task_id=e.id AND d.reminder_at=e.data->>'reminderAt' AND d.subscription_id=s.id
         WHERE e.type='task' AND e.deleted_at IS NULL AND e.data->>'completedAt' IS NULL
           AND e.data->>'reminderAt' IS NOT NULL AND (e.data->>'reminderAt')::timestamptz<=now()
@@ -215,6 +243,7 @@ export function startReminders(app: FastifyInstance) {
       const events = await c.query(
         `SELECT e.*, s.subscription FROM push_events e
          JOIN push_subscriptions s ON s.id=e.subscription_id AND s.owner_id=e.owner_id
+         JOIN users u ON u.id=e.owner_id AND u.push_preferences @> jsonb_build_object(coalesce(e.category, ''), true)
          ORDER BY e.created_at LIMIT 20`,
       );
       for (const event of events.rows) {

@@ -56,6 +56,7 @@ import {
   type Label,
   type Pending,
   type Project,
+  type PushCategory,
   type SavedFilter,
   type Section,
   type Task,
@@ -2627,6 +2628,43 @@ function Settings({
   const [goalDraft, setGoalDraft] = useState(String(dailyGoal));
   const theme = useSyncExternalStore(subscribeTheme, getThemePreference);
   const [busy, setBusy] = useState(false);
+  const [pushPreferences, setPushPreferences] =
+    useState<Partial<Record<PushCategory, boolean>>>();
+  const [preferenceBusy, setPreferenceBusy] = useState(false);
+  const [preferenceError, setPreferenceError] = useState("");
+  useEffect(() => {
+    if (section !== "notifications") return;
+    let current = true;
+    setPreferenceError("");
+    void api("/notifications/preferences")
+      .then(({ preferences }) => {
+        if (current) setPushPreferences(preferences);
+      })
+      .catch((error: Error) => {
+        if (current) setPreferenceError(error.message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [section]);
+  async function changePushPreference(
+    category: PushCategory,
+    enabled: boolean,
+  ) {
+    setPreferenceBusy(true);
+    setPreferenceError("");
+    try {
+      const { preferences } = await api("/notifications/preferences", {
+        category,
+        enabled,
+      });
+      setPushPreferences(preferences);
+    } catch (error) {
+      setPreferenceError((error as Error).message);
+    } finally {
+      setPreferenceBusy(false);
+    }
+  }
   const [pushBusy, setPushBusy] = useState(false);
   const [pushFeedback, setPushFeedback] = useState("");
   async function sendPushTest(subscription: PushSubscription) {
@@ -2860,17 +2898,9 @@ function Settings({
           </section>
           <section hidden={section !== "notifications"}>
             <h3>Notificaciones push</h3>
-            <h4>Resumen diario</h4>
             <p>
-              A las 8:00 a. m., hora de Ciudad de México, Pulso envía a este
-              dispositivo el total de tareas para hoy y las vencidas cuando los
-              avisos están activos.
-            </p>
-            <h4>Recordatorios de tareas</h4>
-            <p>
-              Recibe avisos de las tareas con recordatorio en este dispositivo.
-              Requiere permisos del navegador y claves Web Push configuradas en
-              el servidor.
+              Habilita Web Push en este dispositivo. Después elige qué avisos
+              quieres recibir en los dispositivos habilitados de tu cuenta.
             </p>
             <div className="settings-actions">
               <button
@@ -2896,16 +2926,44 @@ function Settings({
             <p role="status">
               {pushBusy ? "Comprobando avisos…" : pushFeedback}
             </p>
-            <h4>Notificaciones de proyectos</h4>
-            <p>
-              Los avisos disponibles vienen activos por defecto al habilitar Web
-              Push en el dispositivo.
-            </p>
-            <ul>
-              <li>Tareas completadas</li>
-              <li>Tareas reabiertas</li>
-              <li>Proyectos archivados</li>
-            </ul>
+            <fieldset
+              className="push-preferences"
+              disabled={preferenceBusy || !pushPreferences}
+            >
+              <legend>Avisos que quiero recibir</legend>
+              {(
+                [
+                  [
+                    "daily",
+                    "Resumen diario",
+                    "Tareas para hoy y vencidas a las 8:00 a. m., hora de Ciudad de México.",
+                  ],
+                  [
+                    "reminder",
+                    "Recordatorios de tareas",
+                    "Avisos a la hora que programes en cada tarea.",
+                  ],
+                  ["completed", "Tareas completadas", ""],
+                  ["reopened", "Tareas reabiertas", ""],
+                  ["archived", "Proyectos archivados", ""],
+                ] as const
+              ).map(([category, label, detail]) => (
+                <label key={category}>
+                  <input
+                    type="checkbox"
+                    checked={pushPreferences?.[category] === true}
+                    onChange={(event) =>
+                      void changePushPreference(category, event.target.checked)
+                    }
+                  />
+                  <span>
+                    {label}
+                    {detail && <small>{detail}</small>}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            {preferenceError && <p role="alert">{preferenceError}</p>}
             <details>
               <summary>Avisos aún no disponibles</summary>
               <p>

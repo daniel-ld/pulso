@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+export const pushCategories = [
+  "daily",
+  "reminder",
+  "completed",
+  "reopened",
+  "archived",
+] as const;
+export type PushCategory = (typeof pushCategories)[number];
+
 export const dateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)

@@ -2905,3 +2905,32 @@ html:has(.main-shell) {
     scale: 1;
   }
 }
+
+.push-preferences {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  min-width: 0;
+  border: 0;
+}
+.push-preferences legend {
+  font-weight: 650;
+}
+.push-preferences label {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  min-height: 44px;
+  gap: 10px;
+  padding-block: 8px;
+}
+.push-preferences input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.push-preferences small {
+  display: block;
+  margin-top: 3px;
+}

@@ -1250,6 +1250,27 @@ test("reabrir y deshacer corrigen el historial sin duplicar cierres", async () =
   }
 });
 
+test("las categorías push requieren aceptación y se pueden pausar por separado", async () => {
+  const url = "/api/notifications/preferences";
+  const get = () => app.inject({ url, headers: headers() });
+  const set = (category: string, enabled: boolean) =>
+    app.inject({
+      method: "POST",
+      url,
+      headers: headers(),
+      payload: { category, enabled },
+    });
+  assert.deepEqual((await get()).json().preferences, {});
+  assert.equal((await set("daily", true)).statusCode, 200);
+  assert.equal((await set("reminder", true)).statusCode, 200);
+  assert.equal((await set("daily", false)).statusCode, 200);
+  assert.deepEqual((await get()).json().preferences, {
+    daily: false,
+    reminder: true,
+  });
+  assert.equal((await set("unknown", true)).statusCode, 400);
+});
+
 test("la seguridad de perfil exige contraseña, protege el acceso con TOTP y recupera una sola vez", async () => {
   const { Secret, TOTP } = await import("otpauth");
   const email = "prueba@example.test";

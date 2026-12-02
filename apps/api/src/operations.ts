@@ -190,6 +190,7 @@ export async function applyOperation(
   ]);
   const previousTask = current?.type === "task" ? (current.data as Task) : null;
   const nextTask = entity.type === "task" ? (entity.data as Task) : null;
+  let category: "completed" | "reopened" | "archived" | undefined;
   let pushTitle: string | undefined;
   let pushBody: string | undefined;
   if (previousTask && nextTask) {
@@ -198,8 +199,11 @@ export async function applyOperation(
       op.action === "undoComplete" ||
       (op.action === "put" && previousTask.completedAt && !nextTask.completedAt)
     )
-      pushTitle = "Tarea reabierta";
-    else if (op.action === "complete") pushTitle = "Tarea completada";
+      category = "reopened";
+    else if (op.action === "complete") category = "completed";
+    if (category)
+      pushTitle =
+        category === "reopened" ? "Tarea reabierta" : "Tarea completada";
     if (pushTitle) pushBody = nextTask.title;
   }
   if (
@@ -209,14 +213,16 @@ export async function applyOperation(
     !(current.data as { archived?: boolean }).archived &&
     data.archived === true
   ) {
+    category = "archived";
     pushTitle = "Proyecto archivado";
     pushBody = String(data.name);
   }
-  if (pushTitle && pushBody)
+  if (category && pushTitle && pushBody)
     await c.query(
-      `INSERT INTO push_events(id,subscription_id,owner_id,title,body)
-       SELECT $1,id,owner_id,$3,$4 FROM push_subscriptions WHERE owner_id=$2`,
-      [op.id, owner, "Pulso · " + pushTitle, pushBody],
+      `INSERT INTO push_events(id,subscription_id,owner_id,title,body,category)
+       SELECT $1,s.id,s.owner_id,$3,$4,$5 FROM push_subscriptions s JOIN users u ON u.id=s.owner_id
+       WHERE s.owner_id=$2 AND u.push_preferences @> jsonb_build_object($5::text,true)`,
+      [op.id, owner, "Pulso · " + pushTitle, pushBody, category],
     );
   const result = { operationId: op.id, status: "ok", entity };
   await remember(c, owner, op.id, result);

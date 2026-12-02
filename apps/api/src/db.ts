@@ -43,6 +43,9 @@ export async function migrate() {
         created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(id, subscription_id)
       );
       INSERT INTO schema_migrations(version) VALUES (7) ON CONFLICT DO NOTHING;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS push_preferences jsonb NOT NULL DEFAULT '{}'::jsonb;
+      ALTER TABLE push_events ADD COLUMN IF NOT EXISTS category text;
+      INSERT INTO schema_migrations(version) VALUES (9) ON CONFLICT DO NOTHING;
       CREATE TABLE IF NOT EXISTS daily_push_summaries (
         owner_id uuid NOT NULL REFERENCES users(id),
         subscription_id text NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE,
