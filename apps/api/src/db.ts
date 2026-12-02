@@ -43,6 +43,12 @@ export async function migrate() {
         created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(id, subscription_id)
       );
       INSERT INTO schema_migrations(version) VALUES (7) ON CONFLICT DO NOTHING;
+      CREATE TABLE IF NOT EXISTS daily_push_summaries (
+        owner_id uuid NOT NULL REFERENCES users(id),
+        subscription_id text NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE,
+        day date NOT NULL, PRIMARY KEY(owner_id, subscription_id, day)
+      );
+      INSERT INTO schema_migrations(version) VALUES (8) ON CONFLICT DO NOTHING;
       CREATE TABLE IF NOT EXISTS reminder_deliveries (
         task_id uuid NOT NULL, reminder_at text NOT NULL, subscription_id text NOT NULL,
         delivered_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(task_id,reminder_at,subscription_id)

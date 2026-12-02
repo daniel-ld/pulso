@@ -1,5 +1,5 @@
 import * as webpush from "web-push";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import { pool } from "./db.js";
@@ -118,6 +118,38 @@ export function registerNotifications(app: FastifyInstance) {
     return { ok: true };
   });
 }
+async function queueDailySummary(client: import("pg").PoolClient) {
+  await client.query(
+    `WITH clock AS (
+       SELECT now() AT TIME ZONE 'America/Mexico_City' AS local_now
+     ), claimed AS (
+       INSERT INTO daily_push_summaries(owner_id, subscription_id, day)
+       SELECT s.owner_id, s.id, local_now::date FROM push_subscriptions s CROSS JOIN clock
+       WHERE local_now::time >= time '08:00' AND local_now::time < time '12:00'
+       ON CONFLICT DO NOTHING RETURNING owner_id, subscription_id, day
+     ), totals AS (
+       SELECT owners.owner_id, owners.day,
+         count(*) FILTER (WHERE e.data->>'scheduledDate'=owners.day::text
+           AND NOT coalesce(e.data->>'deadline'<owners.day::text, false)) AS planned,
+         count(*) FILTER (WHERE e.data->>'scheduledDate'<owners.day::text
+           OR e.data->>'deadline'<owners.day::text) AS overdue
+       FROM (SELECT DISTINCT owner_id, day FROM claimed) owners
+       LEFT JOIN entities e ON e.owner_id=owners.owner_id AND e.type='task'
+         AND e.deleted_at IS NULL AND e.data->>'completedAt' IS NULL
+         AND NOT EXISTS (SELECT 1 FROM entities p
+           WHERE p.id::text=e.data->>'projectId' AND p.owner_id=e.owner_id
+             AND (p.deleted_at IS NOT NULL OR p.data->>'archived'='true'))
+       GROUP BY owners.owner_id, owners.day
+     )
+     INSERT INTO push_events(id, subscription_id, owner_id, title, body)
+     SELECT $1, c.subscription_id, c.owner_id, 'Pulso · Resumen de hoy',
+       format('Para hoy: %s · Vencidas: %s', t.planned, t.overdue)
+     FROM claimed c JOIN totals t USING (owner_id, day)`,
+    [randomUUID()],
+  );
+  await client.query("DELETE FROM daily_push_summaries WHERE day < current_date - 7");
+}
+
 export function startReminders(app: FastifyInstance) {
   const vapid = vapidDetails();
   if (!vapid) return () => {};
@@ -179,6 +211,7 @@ export function startReminders(app: FastifyInstance) {
       await c.query(
         "DELETE FROM push_events WHERE created_at < now()-interval '1 hour'",
       );
+      await queueDailySummary(c);
       const events = await c.query(
         `SELECT e.*, s.subscription FROM push_events e
          JOIN push_subscriptions s ON s.id=e.subscription_id AND s.owner_id=e.owner_id

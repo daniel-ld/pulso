@@ -2860,6 +2860,12 @@ function Settings({
           </section>
           <section hidden={section !== "notifications"}>
             <h3>Notificaciones push</h3>
+            <h4>Resumen diario</h4>
+            <p>
+              A las 8:00 a. m., hora de Ciudad de México, Pulso envía a este
+              dispositivo el total de tareas para hoy y las vencidas cuando los
+              avisos están activos.
+            </p>
             <h4>Recordatorios de tareas</h4>
             <p>
               Recibe avisos de las tareas con recordatorio en este dispositivo.
