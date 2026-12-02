@@ -2517,18 +2517,43 @@ html:has(.main-shell) {
 }
 .goal-announcement {
   position: fixed;
-  z-index: 40;
-  top: 64px;
+  z-index: 85;
+  top: max(72px, calc(env(safe-area-inset-top) + 60px));
   right: 16px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
+  gap: 14px;
+  max-width: calc(100vw - 32px);
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--accent);
   background: var(--surface);
-  color: var(--accent);
+  box-shadow: 0 8px 24px #15102022;
+  color: var(--text);
   pointer-events: none;
+}
+.goal-announcement small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.goal-sparkle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--surface-soft);
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .goal-announcement {
+    animation: pulso-feedback-enter 250ms ease-out both;
+  }
+  .goal-sparkle {
+    animation: pulso-check-pop 650ms ease-out both;
+  }
 }
 @media (max-width: 760px) {
   .mobile-account {

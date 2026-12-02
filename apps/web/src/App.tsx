@@ -656,9 +656,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
     count: number;
   }>();
   const [celebration, setCelebration] = useState(false);
-  const previousProgress = useRef<
-    { date: string; goal: number; count: number } | undefined
-  >(undefined);
+  const celebratedDay = useRef<string>(undefined);
   const completedToday =
     dailyActivity?.date === todayDate ? dailyActivity.count : undefined;
 
@@ -690,30 +688,39 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   }, [todayDate, sync]);
 
   useEffect(() => {
-    if (completedToday === undefined) return;
-    const previous = previousProgress.current;
-    previousProgress.current = {
-      date: todayDate,
-      goal: dailyGoal,
-      count: completedToday,
-    };
-    if (
-      previous?.date !== todayDate ||
-      previous.goal !== dailyGoal ||
-      previous.count >= dailyGoal ||
-      completedToday < dailyGoal
-    )
+    if (completedToday === undefined || completedToday < dailyGoal) {
+      setCelebration(false);
       return;
-
-    const celebrationKey = `pulso-goal-celebrated:${user.id}`;
-    if (localStorage.getItem(celebrationKey) === todayDate) return;
-    localStorage.setItem(celebrationKey, todayDate);
-    setCelebration(true);
+    }
+    const key = `pulso-goal-celebrated-v2:${user.id}`;
+    function celebrate() {
+      if (
+        document.visibilityState !== "visible" ||
+        document.querySelector("dialog[open]") ||
+        celebratedDay.current === todayDate
+      )
+        return;
+      try {
+        if (localStorage.getItem(key) === todayDate) return;
+        localStorage.setItem(key, todayDate);
+      } catch {
+        // The in-memory marker still avoids duplicates without storage.
+      }
+      celebratedDay.current = todayDate;
+      setCelebration(true);
+    }
+    celebrate();
+    document.addEventListener("visibilitychange", celebrate);
+    document.addEventListener("close", celebrate, true);
+    return () => {
+      document.removeEventListener("visibilitychange", celebrate);
+      document.removeEventListener("close", celebrate, true);
+    };
   }, [completedToday, dailyGoal, todayDate, user.id]);
 
   useEffect(() => {
     if (!celebration) return;
-    const timer = window.setTimeout(() => setCelebration(false), 3000);
+    const timer = window.setTimeout(() => setCelebration(false), 5000);
     return () => window.clearTimeout(timer);
   }, [celebration]);
 
@@ -1656,8 +1663,15 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       )}
       {celebration && (
         <div className="goal-announcement" role="status">
-          <Sparkles className="completion-mark" size={17} aria-hidden="true" />{" "}
-          ¡Meta cumplida!
+          <span className="goal-sparkle" aria-hidden="true">
+            <Sparkles size={28} />
+          </span>
+          <span>
+            <strong>¡Meta diaria cumplida!</strong>
+            <small>
+              {completedToday} de {dailyGoal} tareas cerradas
+            </small>
+          </span>
         </div>
       )}
       {(notice || undo) && (
