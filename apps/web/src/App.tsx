@@ -1834,9 +1834,9 @@ function TaskRow({
         }
       >
         {t.completedAt ? (
-          <Check size={13} />
+          <Check size={16} />
         ) : (
-          <Check className="check-hover" size={13} />
+          <Check className="check-hover" size={16} />
         )}
       </button>
       <button className="task-content" onClick={onEdit}>
@@ -2179,7 +2179,7 @@ function TaskEditor({
                   disabled={busy || addingSubtask}
                   onClick={() => void toggleCompletion()}
                 >
-                  <Check size={13} aria-hidden="true" />
+                  <Check size={17} aria-hidden="true" />
                 </button>
               )}
               <textarea
